@@ -7,17 +7,16 @@ let reads = 0;
 const body = { scrollTop: 0, scrollHeight: 0, clientHeight: 0, replaceChildren() {}, append() {} };
 const panel = { dataset: {}, querySelector: () => body };
 const context = vm.createContext({
-  partyFarmTradesPending: new Set(),
   localStorage: { getItem: () => null },
   isAdministratorActive: () => true,
   createResourceCheckerPanel: () => panel,
   createResourceCheckerButton: () => ({ setAttribute() {} }),
-  RESOURCE_CHECKER: { resources: ['wood', 'stone', 'iron'], minimumTradeAmount: 500 },
+  RESOURCE_CHECKER: { resources: ['wood', 'stone', 'iron'], farmClaimIntervalSeconds: 780 },
   resourceCheckerOpen: true,
   document: { createElement: () => ({}) },
-  getResourceCheckerWindowMinutes: () => 90,
-  getResourceCheckerData: () => { reads++; return { shortages: [], towns: [], minimums: {} }; },
-  buildPartyTradePlans: () => new Map(),
+  formatPartyLockTime: () => '1h 0m',
+  getPartyTradesSnapshot: () => { reads++; return { now: 0, speed: 1, speedKnown: true, towns: [] }; },
+  buildPartyTradePlan: () => ({ receivers: [], waiting: [], tradeCount: 0, durationSeconds: 86400, horizonSeconds: 28800 }),
   clampResourceCheckerPanel() {},
 });
 vm.runInContext(extract('function renderResourceChecker(', 'function setResourceCheckerOpen('), context);
@@ -45,9 +44,8 @@ Object.assign(context, {
   resourceTradeConfirmations: new Map(),
   reconcileResourceTradeConfirmations() {},
   updateResourceTradeButtons() {},
-  getResourceCheckerData: () => { throw new Error('Must not recalculate on send'); },
-  buildResourceDonorPlan: () => { throw new Error('Must not rebuild on send'); },
-  buildPartyTradePlans: () => { throw new Error('Must not rebuild on send'); },
+  getPartyTradesSnapshot: () => { throw new Error('Must not recalculate on send'); },
+  buildPartyTradePlan: () => { throw new Error('Must not rebuild on send'); },
   getTownAvailableTradeCapacity: () => capacity,
   getTownResources: () => ({ wood: 1000, stone: 1000, iron: 1000 }),
   getTownStorageCapacity: () => 10000,
@@ -116,7 +114,7 @@ vm.runInContext(extract('async function sendResourceTrade(', 'function formatPar
     await context.sendResourceTrade(target, donor);
     assert.equal(posts, before, 'Unsafe shipment must not reach the server');
   };
-  for (const amounts of ['{}', 'null', '[]', 'broken', '{"wood":500.5}', '{"wood":499}', '{"wood":-500}', '{"wood":"500"}', '{"gold":500}']) await rejected(amounts);
+  for (const amounts of ['{}', 'null', '[]', 'broken', '{"wood":500.5}', '{"wood":0}', '{"wood":-500}', '{"wood":"500"}', '{"gold":500}']) await rejected(amounts);
   await rejected('{"wood":500}', 2, 2);
   context.getTownStorageCapacity = () => null;
   await rejected();

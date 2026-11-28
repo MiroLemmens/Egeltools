@@ -2,6 +2,13 @@
 
 All published EgelTools releases are preserved at <https://files.miro23.uk/egeltools/releases/>.
 
+## 1.2.129 — 2026-11-28
+
+- Rebuild **Party trades** from scratch around city parties. A town with no party running needs the full party cost now; its own production is not counted. A running party is planned once it ends within a third of a party's length on your world (8 hours on speed 1, 4 hours on speed 2), counting its production and a farm village claim every 13 minutes until it ends.
+- Towns whose party ends later than that, and towns that cannot hold a party, no longer keep anything back: they can give from their full stock. They are listed at the bottom of **Party trades** as not planned yet. Theaters are ignored.
+- Idle towns come first, the cheapest to complete first, then running parties by their end time. Each town gets the towns whose last shipment arrives soonest, with as few trades as possible. When your towns cannot complete a party, you get up to three shipments of at least 1,000 and the rest shows as **Still missing**.
+- Remove farm village exchanges and the **Next 90 minutes** time window from **Party trades**, and the **Party trades: exclude theaters**, **Party trades: farm villages** and **Party trades: every town keeps** settings.
+
 ## 1.2.128 — 2026-11-28
 
 - Redesign the farm village trades in **Party trades**. Each one is now a tidy row with the village's name, what you give and get back (with resource icons and readable amounts) and its trade ratio, instead of a raw line of text. Farm villages open each town's plan under their own heading, followed by your **Towns** and anything **Still missing**, with amounts lined up in columns.
