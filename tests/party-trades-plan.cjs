@@ -39,6 +39,9 @@ const town = (id, overrides = {}) => ({
   partyCapable: true,
   partyRunning: false,
   partyEndAt: null,
+  theaterCapable: false,
+  theaterRunning: false,
+  theaterEndAt: null,
   locked: false,
   busy: false,
   islandX: 1,
@@ -63,8 +66,16 @@ speed = null;
 assert.equal(context.getPartyTradesSpeed(), 1, 'An unknown world speed is planned as speed 1');
 speed = 2;
 
+// Theater plays last five days on speed 1 and are planned in their last third too.
+assert.equal(context.getPartyDurationSeconds(1, 'theater'), 432000);
+assert.equal(context.getPartyPlanningHorizonSeconds(1, 'theater'), 144000);
+assert.equal(context.getPartyPlanningHorizonSeconds(2, 'theater'), 72000);
+assert.deepEqual(plain(context.getPartyCelebrationPlan(2).theater), {
+  cost: { wood: 10000, stone: 12000, iron: 10000 }, durationSeconds: 216000, horizonSeconds: 72000,
+});
+
 const describe = (entry) => plain(context.describePartyTown(entry, {
-  now: NOW, horizonSeconds: 14400, cost: context.CELEBRATION_COSTS.party,
+  now: NOW, celebrations: context.getPartyCelebrationPlan(2),
 }));
 
 // Idle towns need the cost now; production is not counted for them.
@@ -192,6 +203,120 @@ result = plan([
   town(61, { partyCapable: false, stock: { ...full } }),
 ], { 61: 900 });
 assert.equal(result.receivers[0].trades[0].late, false);
+
+// A theater town with no play running needs the play's cost now.
+entry = describe(town(100, {
+  partyCapable: false, theaterCapable: true, storage: 15000, stock: { wood: 4000, stone: 4000, iron: 4000 },
+}));
+assert.equal(entry.role, 'idle');
+assert.deepEqual(entry.due.map((celebration) => celebration.type), ['theater']);
+assert.deepEqual(entry.need, { wood: 6000, stone: 8000, iron: 6000 });
+assert.deepEqual(entry.spare, zero);
+
+// With a party and a theater both idle, the party takes the town's own stock
+// first and the theater needs what is left.
+entry = describe(town(101, { theaterCapable: true, storage: 40000, stock: { wood: 20000, stone: 20000, iron: 20000 } }));
+assert.deepEqual(entry.due.map((celebration) => celebration.type), ['party', 'theater']);
+assert.deepEqual(entry.due[0].need, zero, 'The party is covered by the town itself');
+assert.deepEqual(entry.due[1].need, { wood: 5000, stone: 10000, iron: 5000 });
+assert.deepEqual(entry.need, { wood: 5000, stone: 10000, iron: 5000 });
+assert.deepEqual(entry.spare, zero, 'A town keeps back both celebrations');
+assert.equal(entry.storageLimited, false);
+
+// Shipments must fit the warehouse now.
+entry = describe(town(102, { theaterCapable: true, storage: 22000, stock: { wood: 20000, stone: 20000, iron: 20000 } }));
+assert.deepEqual(entry.need, { wood: 2000, stone: 2000, iron: 2000 });
+assert.deepEqual(entry.due[1].need, { wood: 2000, stone: 2000, iron: 2000 });
+assert.equal(entry.storageLimited, true);
+
+// Running celebrations are funded in the order they end.
+entry = describe(town(103, {
+  theaterCapable: true,
+  storage: 40000,
+  partyRunning: true,
+  partyEndAt: NOW + 10800,
+  theaterRunning: true,
+  theaterEndAt: NOW + 3600,
+  stock: { wood: 12000, stone: 14000, iron: 12000 },
+}));
+assert.deepEqual(entry.due.map((celebration) => celebration.type), ['theater', 'party']);
+assert.equal(entry.role, 'ending');
+assert.equal(entry.secondsLeft, 3600);
+assert.deepEqual(entry.due[0].need, zero);
+assert.deepEqual(entry.due[1].need, { wood: 13000, stone: 16000, iron: 13000 });
+
+// An ending theater counts production until it ends; an idle party before it
+// gets the stock first.
+entry = describe(town(104, {
+  theaterCapable: true,
+  storage: 40000,
+  theaterRunning: true,
+  theaterEndAt: NOW + 7200,
+  production: { wood: 1000, stone: 1000, iron: 1000 },
+  stock: { wood: 15000, stone: 18000, iron: 15000 },
+}));
+assert.deepEqual(entry.due.map((celebration) => celebration.type), ['party', 'theater']);
+assert.deepEqual(entry.due[0].income, zero);
+assert.deepEqual(entry.due[1].income, { wood: 2000, stone: 2000, iron: 2000 });
+assert.deepEqual(entry.need, { wood: 8000, stone: 10000, iron: 8000 });
+assert.deepEqual(entry.spare, zero);
+
+// A theater ending after its horizon waits and keeps nothing back.
+entry = describe(town(105, {
+  partyCapable: false, theaterCapable: true, theaterRunning: true, theaterEndAt: NOW + 72001, stock: { ...full },
+}));
+assert.equal(entry.role, 'early');
+assert.deepEqual(entry.need, zero);
+assert.deepEqual(entry.spare, full);
+result = plan([
+  town(106, { theaterCapable: true, theaterRunning: true, theaterEndAt: NOW + 80000, stock: { ...full } }),
+  town(107, { partyRunning: true, partyEndAt: NOW + 15000, stock: { ...full } }),
+]);
+assert.deepEqual(plain(result.waiting.map((waiting) => [waiting.town.id, waiting.type])), [['107', 'party'], ['106', 'theater']],
+  'Waiting celebrations are listed by when they will be planned');
+
+// One source serves both celebrations of a town in a single trade.
+result = plan([
+  town(110, { theaterCapable: true, storage: 40000 }),
+  town(111, { partyCapable: false, stock: { wood: 30000, stone: 30000, iron: 30000 } }),
+]);
+assert.deepEqual(tradesOf(result, 110), [{ donor: '111', wood: 25000, stone: 30000, iron: 25000 }]);
+assert.equal(result.receivers[0].status, 'covered');
+assert.equal(result.tradeCount, 1);
+
+// A town's theater waits while its party cannot be completed.
+result = plan([
+  town(112, { theaterCapable: true, storage: 40000 }),
+  town(113, { partyCapable: false, stock: { wood: 10000, stone: 10000, iron: 10000 } }),
+]);
+receiver = result.receivers[0];
+assert.equal(receiver.status, 'partial');
+assert.deepEqual(tradesOf(result, 112), [{ donor: '113', wood: 10000, stone: 10000, iron: 10000 }]);
+assert.ok(!receiver.demands.find((demand) => demand.type === 'theater').trades?.length);
+assert.deepEqual(plain(receiver.missing), { wood: 15000, stone: 20000, iron: 15000 });
+
+// Every town's next celebration comes before any town's second one, even a
+// cheaper one.
+result = plan([
+  town(120, { theaterCapable: true, storage: 40000, stock: { wood: 20000, stone: 20000, iron: 20000 } }),
+  town(121, { stock: { wood: 5000, stone: 5000, iron: 5000 } }),
+  town(122, { partyCapable: false, stock: { wood: 12000, stone: 14000, iron: 12000 } }),
+]);
+assert.deepEqual(plain(result.receivers.map((entry) => entry.town.id)), ['121', '120']);
+assert.deepEqual(tradesOf(result, 121), [{ donor: '122', wood: 10000, stone: 13000, iron: 10000 }]);
+assert.equal(result.receivers[1].status, 'partial');
+assert.deepEqual(tradesOf(result, 120), [{ donor: '122', wood: 2000, stone: 1000, iron: 2000 }]);
+
+// A shipment that lands after a running theater ends is marked for it.
+result = plan([
+  town(130, {
+    partyCapable: false, theaterCapable: true, theaterRunning: true, theaterEndAt: NOW + 1000,
+    stock: { wood: 5000, stone: 12000, iron: 10000 },
+  }),
+  town(131, { partyCapable: false, stock: { ...full } }),
+], { 131: 5000 });
+assert.equal(result.receivers[0].trades[0].late, true);
+assert.deepEqual(plain(result.receivers[0].trades[0].lateFor), ['theater']);
 
 // Farm villages feed the towns on their island; locked villages bring nothing.
 models = {

@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         EgelTools
-// @version      1.2.129
+// @version      1.2.130
 // @updateURL    https://files.miro23.uk/egeltools/EgelTools.user.js?channel=stable
 // @downloadURL  https://files.miro23.uk/egeltools/EgelTools.user.js?channel=stable
 // @description  A Grepolis toolkit. Privacy: optional external audio, images, YouTube embeds, and the optional Google Drive sync contact their providers and disclose your IP address and standard request headers.
@@ -19,7 +19,7 @@
 
   const APP = Object.freeze({
     name: 'EgelTools',
-    version: '1.2.129',
+    version: '1.2.130',
     launcherId: 'egeltools-launcher',
     toolDockId: 'egeltools-tool-dock',
     toolDockActionsId: 'egeltools-tool-dock-actions',
@@ -175,9 +175,14 @@
     snapshotRetryInterval: 1000,
     tradeModelSyncGraceSeconds: 2 * 60,
     tradeDonorCooldownSeconds: 10,
-    // A city party lasts this long on a speed 1 world; faster worlds divide it.
-    partyBaseDurationSeconds: 24 * 60 * 60,
-    // A running party is planned once it ends within this share of its length.
+    // Party trades plan city parties and theater plays. Each lasts this long
+    // on a speed 1 world; faster worlds divide it. A town with both due funds
+    // them in this order on a tie.
+    celebrations: Object.freeze({
+      party: Object.freeze({ baseDurationSeconds: 24 * 60 * 60, name: 'party', fullName: 'city party' }),
+      theater: Object.freeze({ baseDurationSeconds: 5 * 24 * 60 * 60, name: 'theater', fullName: 'theater play' }),
+    }),
+    // A running celebration is planned once it ends within this share of its length.
     planningHorizonDivisor: 3,
     // Running parties count their production and a farm village claim every
     // 13 minutes. Claim per resource by village level, before the world speed.
@@ -1775,6 +1780,14 @@
         background: #8c3e2f;
         font: bold 9px/13px Arial, Helvetica, sans-serif;
         white-space: nowrap;
+      }
+
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__party-status {
+        display: block;
+      }
+
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__party-separator {
+        display: none;
       }
 
       #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__incoming {
@@ -7691,36 +7704,51 @@
   }
 
   // Party trades plan the manual trades between your own towns that keep city
-  // parties running. A party needs its whole cost in town before it starts, so
-  // a town only counts as served once everything it lacks is on its way.
+  // parties and theater plays running. A celebration needs its whole cost in
+  // town before it starts, so a town only counts as served once everything it
+  // lacks is on its way.
   //
-  // Every party town has one role in the plan:
-  //  * idle: no party is running. It needs the cost now; its own production is
-  //    not counted.
-  //  * ending: its party ends within a third of a party's length on this world
-  //    (24 hours divided by the world speed). It needs the cost when the party
-  //    ends, and its production plus a farm village claim every 13 minutes
-  //    until then are counted, so it keeps back only what those will not bring.
-  //  * early: its party ends later than that. It has time to refill, so it is
-  //    not planned yet and keeps nothing back.
-  // A town that cannot hold a party keeps nothing back either. Theaters play no
-  // part: their costs and their timers are ignored.
+  // Every celebration a town can hold has one role in the plan:
+  //  * idle: none is running. It needs the cost now; the town's own production
+  //    is not counted.
+  //  * ending: it ends within a third of its length on this world (24 hours
+  //    for a party, 5 days for a theater, divided by the world speed). It needs
+  //    the cost when it ends, and the town's production plus a farm village
+  //    claim every 13 minutes until then are counted, so it keeps back only
+  //    what those will not bring.
+  //  * early: it ends later than that. It has time to refill, so it is not
+  //    planned yet and keeps nothing back.
+  // A town that cannot hold a celebration keeps nothing back for it.
   //
-  // Towns are planned in order: idle towns first, cheapest to complete first,
-  // then ending towns by the time their party ends. Each town gets the sources
-  // whose last shipment arrives soonest, and among those as few trades as
-  // possible. A town the remaining stock cannot complete only gets a few large
-  // shipments that bring it closer.
+  // A town with a party and a theater due funds them in the order they start,
+  // the party first on a tie: the first gets the town's own stock, the second
+  // what is left. Shipments must fit the warehouse now, so a town never gets
+  // more than its free room; the rest follows once a celebration starts.
+  //
+  // Every town's next celebration is planned before any town's second one.
+  // Within that, idle celebrations come first, cheapest to complete first,
+  // then running ones by their end time. Each gets the sources whose last
+  // shipment arrives soonest, and among those as few trades as possible. One
+  // the remaining stock cannot complete only gets a few large shipments that
+  // bring it closer, and the town's later celebration waits.
   function getPartyTradesSpeed() {
     return getTradeWorldSpeed() ?? 1;
   }
 
-  function getPartyDurationSeconds(speed = getPartyTradesSpeed()) {
-    return Math.round(RESOURCE_CHECKER.partyBaseDurationSeconds / speed);
+  function getPartyDurationSeconds(speed = getPartyTradesSpeed(), type = 'party') {
+    return Math.round(RESOURCE_CHECKER.celebrations[type].baseDurationSeconds / speed);
   }
 
-  function getPartyPlanningHorizonSeconds(speed = getPartyTradesSpeed()) {
-    return Math.round(getPartyDurationSeconds(speed) / RESOURCE_CHECKER.planningHorizonDivisor);
+  function getPartyPlanningHorizonSeconds(speed = getPartyTradesSpeed(), type = 'party') {
+    return Math.round(getPartyDurationSeconds(speed, type) / RESOURCE_CHECKER.planningHorizonDivisor);
+  }
+
+  function getPartyCelebrationPlan(speed = getPartyTradesSpeed()) {
+    return Object.fromEntries(Object.keys(RESOURCE_CHECKER.celebrations).map((type) => [type, {
+      cost: CELEBRATION_COSTS[type],
+      durationSeconds: getPartyDurationSeconds(speed, type),
+      horizonSeconds: getPartyPlanningHorizonSeconds(speed, type),
+    }]));
   }
 
   function sumPartyResources(resources) {
@@ -7789,6 +7817,7 @@
     if (!townModels.length) return null;
     const speed = getPartyTradesSpeed();
     const partyEndTimes = getActiveCityPartyEndTimes('party');
+    const theaterEndTimes = getActiveCityPartyEndTimes('theater');
     const { incomingByTown, pendingOutgoingTownIds } = getIncomingTradeResourcesByTown(new Map());
     const locks = reconcileTownTradeLocks(townModels);
     const towns = townModels.flatMap((model) => {
@@ -7799,6 +7828,7 @@
       const key = String(id);
       const island = getTownIslandCoordinates(model, id);
       const party = partyEndTimes.get(key);
+      const theater = theaterEndTimes.get(key);
       const production = getTownProductionPerHour(model) || makeEmptyPartyResources();
       const incoming = incomingByTown.get(key) || {};
       return [{
@@ -7816,6 +7846,9 @@
         partyCapable: canTownHostCityParty(model),
         partyRunning: Boolean(party),
         partyEndAt: party?.endAt ?? null,
+        theaterCapable: canTownHostCityParty(model, 'theater'),
+        theaterRunning: Boolean(theater),
+        theaterEndAt: theater?.endAt ?? null,
         locked: Boolean(locks[key]),
         busy: pendingOutgoingTownIds.has(key),
         position: getTownMapPosition(model, id),
@@ -7842,43 +7875,91 @@
     return Number.isFinite(seconds) ? seconds : Number.POSITIVE_INFINITY;
   }
 
-  // Works out a town's role, what it still needs for its next party, and what
-  // it can give without delaying that party.
+  // Works out the role of each celebration a town can hold, what the town
+  // still needs for the ones that are due, and what it can give without
+  // delaying them.
   function describePartyTown(town, plan) {
-    let role = 'none';
-    let secondsLeft = null;
-    if (town.partyCapable) {
-      if (!town.partyRunning) role = 'idle';
-      else if (town.partyEndAt === null) role = 'unknown';
-      else {
-        secondsLeft = Math.max(0, town.partyEndAt - plan.now);
-        role = secondsLeft <= plan.horizonSeconds ? 'ending' : 'early';
+    const celebrations = Object.keys(RESOURCE_CHECKER.celebrations).flatMap((type) => {
+      if (!town[`${type}Capable`]) return [];
+      const endAt = town[`${type}EndAt`] ?? null;
+      let role = 'idle';
+      let secondsLeft = null;
+      if (town[`${type}Running`]) {
+        if (endAt === null) role = 'unknown';
+        else {
+          secondsLeft = Math.max(0, endAt - plan.now);
+          role = secondsLeft <= plan.celebrations[type].horizonSeconds ? 'ending' : 'early';
+        }
       }
-    }
-    const income = makeEmptyPartyResources();
-    if (role === 'ending') {
-      const claims = Math.floor(secondsLeft / RESOURCE_CHECKER.farmClaimIntervalSeconds);
+      return [{ type, role, secondsLeft, endAt, horizonSeconds: plan.celebrations[type].horizonSeconds }];
+    });
+    // Due celebrations are funded in the order they start; the sort is
+    // stable, so a party goes before a theater on a tie.
+    const due = celebrations
+      .filter((celebration) => celebration.role === 'idle' || celebration.role === 'ending')
+      .sort((left, right) => (left.secondsLeft ?? 0) - (right.secondsLeft ?? 0));
+    for (const celebration of due) {
+      const seconds = celebration.role === 'ending' ? celebration.secondsLeft : 0;
+      const claims = Math.floor(seconds / RESOURCE_CHECKER.farmClaimIntervalSeconds);
+      celebration.income = makeEmptyPartyResources();
+      celebration.need = makeEmptyPartyResources();
       for (const resource of RESOURCE_CHECKER.resources) {
-        const produced = (Number(town.production?.[resource]) || 0) * secondsLeft / 3600;
-        income[resource] = Math.max(0, Math.floor(produced + claims * (town.farmClaim || 0)));
+        const produced = (Number(town.production?.[resource]) || 0) * seconds / 3600;
+        celebration.income[resource] = seconds
+          ? Math.max(0, Math.floor(produced + claims * (town.farmClaim || 0)))
+          : 0;
       }
     }
+    const keepEverything = celebrations.some((celebration) => celebration.role === 'unknown');
+    const storage = Number.isFinite(town.storage) ? town.storage : Number.POSITIVE_INFINITY;
     const need = makeEmptyPartyResources();
     const spare = makeEmptyPartyResources();
+    let storageLimited = false;
     for (const resource of RESOURCE_CHECKER.resources) {
       const stock = town.stock[resource] || 0;
       const incoming = town.incoming[resource] || 0;
-      if (role === 'idle' || role === 'ending') {
-        const cost = plan.cost[resource];
-        const storage = Number.isFinite(town.storage) ? town.storage : Number.POSITIVE_INFINITY;
-        const missing = cost - Math.min(storage, stock + incoming + income[resource]);
-        need[resource] = missing >= RESOURCE_CHECKER.minimumNeed ? missing : 0;
-        spare[resource] = Math.max(0, stock - Math.max(0, cost - incoming - income[resource]));
-      } else if (role !== 'unknown') {
-        spare[resource] = stock;
+      let cost = 0;
+      let needed = 0;
+      let keep = 0;
+      // Each celebration needs the costs of the ones before it as well. The
+      // warehouse holds at most its capacity on top of what those spend.
+      const stages = due.map((celebration) => {
+        const spent = cost;
+        const income = celebration.income[resource];
+        cost += plan.celebrations[celebration.type].cost[resource];
+        const total = Math.max(needed, cost - Math.min(storage + spent, stock + incoming + income));
+        const stage = total - needed;
+        needed = total;
+        keep = Math.max(keep, cost - incoming - income);
+        return stage;
+      });
+      // Shipments must fit the warehouse now.
+      let room = Math.max(0, storage - stock - incoming);
+      const fitting = stages.map((stage) => {
+        const amount = Math.min(stage, room);
+        room -= amount;
+        return amount;
+      });
+      const total = fitting.reduce((sum, amount) => sum + amount, 0);
+      if (total >= RESOURCE_CHECKER.minimumNeed) {
+        due.forEach((celebration, index) => { celebration.need[resource] = fitting[index]; });
+        need[resource] = total;
+        if (total < needed) storageLimited = true;
       }
+      spare[resource] = keepEverything ? 0 : Math.max(0, stock - Math.max(0, keep));
     }
-    return { town, role, secondsLeft, income, need, spare };
+    const fallback = celebrations.find((celebration) => celebration.role === 'unknown') || celebrations[0];
+    return {
+      town,
+      celebrations,
+      due,
+      role: due[0]?.role ?? fallback?.role ?? 'none',
+      secondsLeft: due[0]?.secondsLeft ?? null,
+      income: due.at(-1)?.income ?? makeEmptyPartyResources(),
+      need,
+      spare,
+      storageLimited,
+    };
   }
 
   // A small max-flow on sources -> resources -> need: how much of a town's
@@ -7995,9 +8076,38 @@
         total,
         seconds: candidate.seconds,
         arrivalAt,
-        late: receiver.role === 'ending' && arrivalAt !== null && arrivalAt > receiver.town.partyEndAt,
+        late: receiver.endAt != null && arrivalAt !== null && arrivalAt > receiver.endAt,
+        lateFor: receiver.type,
       }];
     });
+  }
+
+  // A town's celebrations can draw on the same source: one trade carries both.
+  function mergePartyTrades(trades) {
+    const merged = new Map();
+    for (const trade of trades) {
+      const existing = merged.get(trade.donor.id);
+      if (!existing) {
+        merged.set(trade.donor.id, {
+          ...trade,
+          amounts: { ...trade.amounts },
+          lateFor: trade.late ? [trade.lateFor] : [],
+        });
+        continue;
+      }
+      for (const [resource, amount] of Object.entries(trade.amounts)) {
+        existing.amounts[resource] = (existing.amounts[resource] || 0) + amount;
+      }
+      existing.total += trade.total;
+      if (trade.kind === 'partial') existing.kind = 'partial';
+      if (trade.late) {
+        existing.late = true;
+        if (!existing.lateFor.includes(trade.lateFor)) existing.lateFor.push(trade.lateFor);
+      }
+    }
+    return [...merged.values()].sort((left, right) => (
+      left.seconds - right.seconds || left.donor.name.localeCompare(right.donor.name)
+    ));
   }
 
   // The smallest group of nearest sources that covers the whole need fixes
@@ -8044,12 +8154,13 @@
   }
 
   function buildPartyTradePlan(snapshot, travelSeconds) {
+    const celebrations = getPartyCelebrationPlan(snapshot.speed);
     const plan = {
       now: snapshot.now,
       speed: snapshot.speed,
-      durationSeconds: getPartyDurationSeconds(snapshot.speed),
-      horizonSeconds: getPartyPlanningHorizonSeconds(snapshot.speed),
-      cost: CELEBRATION_COSTS.party,
+      celebrations,
+      durationSeconds: celebrations.party.durationSeconds,
+      horizonSeconds: celebrations.party.horizonSeconds,
     };
     const described = snapshot.towns.map((town) => describePartyTown(town, plan));
     const sources = described.flatMap((entry) => {
@@ -8060,23 +8171,53 @@
       }
       return [{ town: entry.town, spare: { ...entry.spare }, capacity: Math.min(Math.floor(capacity), spareTotal) }];
     });
-    const deadline = (entry) => (entry.role === 'idle' ? 0 : entry.secondsLeft);
-    const receivers = described
-      .filter((entry) => ['idle', 'ending'].includes(entry.role) && sumPartyResources(entry.need) > 0)
+    // Each due celebration is one demand on its town. A town's first one
+    // (stage 0) is planned before any town's second one.
+    const demands = described.flatMap((entry) => entry.due.map((celebration, stage) => ({
+      town: entry.town,
+      entry,
+      type: celebration.type,
+      role: celebration.role,
+      stage,
+      deadline: celebration.role === 'ending' ? celebration.secondsLeft : 0,
+      endAt: celebration.role === 'ending' ? celebration.endAt : null,
+      need: celebration.need,
+      trades: null,
+    }))).filter((demand) => sumPartyResources(demand.need) > 0)
       .sort((left, right) => (
-        deadline(left) - deadline(right)
+        left.stage - right.stage
+        || left.deadline - right.deadline
         || sumPartyResources(left.need) - sumPartyResources(right.need)
         || left.town.name.localeCompare(right.town.name)
       ));
-    for (const receiver of receivers) {
-      receiver.trades = planCompletePartyTrades(receiver, sources, travelSeconds, plan);
-      if (receiver.trades) commitPartyTrades(receiver.trades);
+    // A town's later celebration waits until its earlier one is complete.
+    const incompleteTowns = new Set();
+    for (const demand of demands) {
+      if (incompleteTowns.has(demand.town.id)) continue;
+      demand.trades = planCompletePartyTrades(demand, sources, travelSeconds, plan);
+      if (demand.trades) commitPartyTrades(demand.trades);
+      else incompleteTowns.add(demand.town.id);
     }
-    for (const receiver of receivers.filter((entry) => !entry.trades)) {
-      receiver.trades = planPartialPartyTrades(receiver, sources, travelSeconds, plan);
-      commitPartyTrades(receiver.trades);
+    const partialTowns = new Set();
+    for (const demand of demands) {
+      if (demand.trades || partialTowns.has(demand.town.id)) continue;
+      partialTowns.add(demand.town.id);
+      demand.trades = planPartialPartyTrades(demand, sources, travelSeconds, plan);
+      commitPartyTrades(demand.trades);
+    }
+    const receivers = [];
+    const receiversByTown = new Map();
+    for (const demand of demands) {
+      let receiver = receiversByTown.get(demand.town.id);
+      if (!receiver) {
+        receiver = { ...demand.entry, demands: [] };
+        receiversByTown.set(demand.town.id, receiver);
+        receivers.push(receiver);
+      }
+      receiver.demands.push(demand);
     }
     for (const receiver of receivers) {
+      receiver.trades = mergePartyTrades(receiver.demands.flatMap((demand) => demand.trades || []));
       receiver.missing = Object.fromEntries(RESOURCE_CHECKER.resources.flatMap((resource) => {
         const missing = receiver.need[resource] - receiver.trades.reduce((total, trade) => (
           total + (trade.amounts[resource] || 0)
@@ -8089,9 +8230,14 @@
     return {
       ...plan,
       receivers,
-      waiting: described
-        .filter((entry) => entry.role === 'early' || entry.role === 'unknown')
-        .sort((left, right) => (left.secondsLeft ?? Infinity) - (right.secondsLeft ?? Infinity)),
+      // Celebrations that end later, soonest to be planned first.
+      waiting: described.flatMap((entry) => entry.celebrations
+        .filter((celebration) => celebration.role === 'early' || celebration.role === 'unknown')
+        .map((celebration) => ({ town: entry.town, ...celebration })))
+        .sort((left, right) => (
+          (left.secondsLeft ?? Infinity) - left.horizonSeconds - ((right.secondsLeft ?? Infinity) - right.horizonSeconds)
+          || left.town.name.localeCompare(right.town.name)
+        )),
       tradeCount: receivers.reduce((total, receiver) => total + receiver.trades.length, 0),
     };
   }
@@ -8173,7 +8319,8 @@
       const note = document.createElement('p');
       note.className = 'egeltools-resource-checker__donor-note';
       note.textContent = 'No town can spare these resources right now. Towns whose party ends within '
-        + `${formatPartyLockTime(plan.horizonSeconds)} keep what their next party needs, and trade-locked towns or towns without free merchants are left out.`;
+        + `${formatPartyLockTime(plan.horizonSeconds)} or whose theater ends within `
+        + `${formatPartyLockTime(plan.celebrations.theater.horizonSeconds)} keep what the next one needs, and trade-locked towns or towns without free merchants are left out.`;
       donors.append(note);
     }
 
@@ -8193,11 +8340,12 @@
         ? `${formatTownTradeDuration(trade.seconds)} · ${fields}`
         : fields;
       if (trade.late) {
+        const names = trade.lateFor.map((type) => RESOURCE_CHECKER.celebrations[type].name);
         const late = document.createElement('strong');
         late.className = 'egeltools-resource-checker__late';
-        late.textContent = 'after party end';
+        late.textContent = `after ${names.join(' and ')} end`;
         distance.append(' · ', late);
-        distance.title = 'Arrives after the running party ends: no town can deliver this sooner.';
+        distance.title = `Arrives after the running ${names.join(' and ')} ${names.length === 1 ? 'ends' : 'end'}: no town can deliver this sooner.`;
       }
       const tradeButton = document.createElement('button');
       tradeButton.type = 'button';
@@ -8222,7 +8370,7 @@
       const remaining = document.createElement('div');
       remaining.className = 'egeltools-resource-checker__remaining';
       remaining.title = receiver.trades.length
-        ? 'Your towns cannot complete this party right now. These trades bring it closer; the rest has to come from production.'
+        ? 'Your towns cannot complete this right now. These trades bring it closer; the rest has to come from production.'
         : 'Your towns cannot spare this right now.';
       const label = document.createElement('span');
       label.className = 'egeltools-resource-checker__remaining-label';
@@ -8246,30 +8394,81 @@
     return line;
   }
 
+  function getPartyCelebrationStatus(celebration) {
+    const { name } = RESOURCE_CHECKER.celebrations[celebration.type];
+    return celebration.role === 'idle'
+      ? `No ${name} running`
+      : `${name[0].toUpperCase()}${name.slice(1)} ends in ${formatPartyLockTime(celebration.secondsLeft)}`;
+  }
+
   function makePartyReceiverSection(receiver, plan) {
     const section = document.createElement('section');
     section.className = 'egeltools-resource-checker__town';
     section.dataset.resourceShortageTown = String(receiver.town.id);
     section.dataset.partyRole = receiver.role;
+    section.dataset.partyCelebrations = receiver.due.map((celebration) => celebration.type).join(' ');
     section.dataset.partyStatus = receiver.status;
     const summary = document.createElement('div');
     summary.className = 'egeltools-resource-checker__town-summary';
     const link = makeResourceTownLink(receiver.town, 'egeltools-resource-checker__town-link');
     const partyTime = document.createElement('span');
     partyTime.className = 'egeltools-resource-checker__party-time';
-    partyTime.textContent = receiver.role === 'idle'
-      ? 'No party running'
-      : `Party ends in ${formatPartyLockTime(receiver.secondsLeft)}`;
+    // Parties are listed before theaters, whatever order they are funded in,
+    // each on its own line.
+    receiver.celebrations
+      .filter((celebration) => receiver.due.includes(celebration))
+      .forEach((celebration, index) => {
+        if (index) {
+          const separator = document.createElement('span');
+          separator.className = 'egeltools-resource-checker__party-separator';
+          separator.setAttribute('aria-hidden', 'true');
+          separator.textContent = ' · ';
+          partyTime.append(separator);
+        }
+        const status = document.createElement('span');
+        status.className = 'egeltools-resource-checker__party-status';
+        status.dataset.partyCelebration = celebration.type;
+        status.textContent = getPartyCelebrationStatus(celebration);
+        partyTime.append(status);
+      });
     const deficits = document.createElement('span');
     deficits.className = 'egeltools-resource-checker__deficits';
-    deficits.title = receiver.role === 'idle'
-      ? 'Still needed to start a city party'
-      : 'Still needed when the running party ends';
+    deficits.title = `Still needed ${receiver.due.map((celebration) => {
+      const { fullName } = RESOURCE_CHECKER.celebrations[celebration.type];
+      return celebration.role === 'idle' ? `to start a ${fullName}` : `when the running ${fullName} ends`;
+    }).join(' and ')}`;
     for (const [resource, amount] of Object.entries(receiver.need)) {
       if (amount > 0) deficits.append(makeResourceAmount(resource, amount));
     }
     summary.append(link, partyTime, deficits);
     section.append(summary);
+    // With two celebrations due, show what each one needs.
+    if (receiver.due.length > 1) {
+      receiver.due.forEach((celebration, index) => {
+        const { fullName } = RESOURCE_CHECKER.celebrations[celebration.type];
+        const line = document.createElement('div');
+        line.className = 'egeltools-resource-checker__incoming egeltools-resource-checker__celebration-need';
+        line.dataset.partyCelebration = celebration.type;
+        line.title = index === 0
+          ? `${getPartyCelebrationStatus(celebration)}. Funded first, from this town's own stock.`
+          : `${getPartyCelebrationStatus(celebration)}. Funded after the ${RESOURCE_CHECKER.celebrations[receiver.due[index - 1].type].fullName}, from what is left.`;
+        const label = document.createElement('strong');
+        label.textContent = `${fullName[0].toUpperCase()}${fullName.slice(1)}:`;
+        line.append(label);
+        const amounts = Object.entries(celebration.need).filter(([, amount]) => amount > 0);
+        if (!amounts.length) line.append(' covered');
+        for (const [resource, amount] of amounts) line.append(makeResourceAmount(resource, amount));
+        section.append(line);
+      });
+    }
+    if (receiver.storageLimited) {
+      const note = document.createElement('p');
+      note.className = 'egeltools-resource-checker__donor-note egeltools-resource-checker__storage-note';
+      note.textContent = 'These trades fill the warehouse: the rest follows once a celebration starts.';
+      note.title = 'Shipments must fit the warehouse now, so this town only gets its free room. '
+        + 'Start a celebration it can already afford to make room for the rest.';
+      section.append(note);
+    }
     const incoming = makePartyResourceLine(
       'egeltools-resource-checker__incoming--transit',
       'Already in transit:',
@@ -8277,14 +8476,17 @@
       receiver.town.incoming,
     );
     if (incoming) section.append(incoming);
-    if (receiver.role === 'ending') {
+    for (const celebration of receiver.due.filter((entry) => entry.role === 'ending')) {
+      const { name } = RESOURCE_CHECKER.celebrations[celebration.type];
       const forecast = makePartyResourceLine(
         'egeltools-resource-checker__forecast',
-        'Until the party ends:',
-        `Production plus a farm village claim every ${RESOURCE_CHECKER.farmClaimIntervalSeconds / 60} minutes until the party ends. These are counted.`,
-        receiver.income,
+        `Until the ${name} ends:`,
+        `Production plus a farm village claim every ${RESOURCE_CHECKER.farmClaimIntervalSeconds / 60} minutes until the ${name} ends. These are counted.`,
+        celebration.income,
       );
-      if (forecast) section.append(forecast);
+      if (!forecast) continue;
+      forecast.dataset.partyCelebration = celebration.type;
+      section.append(forecast);
     }
     section.append(makePartyTradeRows(receiver, plan));
     return section;
@@ -8295,17 +8497,22 @@
     details.className = 'egeltools-resource-checker__waiting';
     const summary = document.createElement('summary');
     const count = plan.waiting.length;
-    summary.textContent = `${count} ${count === 1 ? 'party ends' : 'parties end'} later and ${count === 1 ? 'is' : 'are'} not planned yet`;
-    summary.title = `A running party is planned once it ends within ${formatPartyLockTime(plan.horizonSeconds)}, a third of a ${formatPartyLockTime(plan.durationSeconds)} party. Until then its town keeps nothing back and can give from its full stock.`;
+    summary.textContent = `${count} ${count === 1 ? 'celebration ends' : 'celebrations end'} later and ${count === 1 ? 'is' : 'are'} not planned yet`;
+    const { theater } = plan.celebrations;
+    summary.title = `A running party is planned once it ends within ${formatPartyLockTime(plan.horizonSeconds)}, a third of a ${formatPartyLockTime(plan.durationSeconds)} party, `
+      + `and a theater once it ends within ${formatPartyLockTime(theater.horizonSeconds)}, a third of its ${formatPartyLockTime(theater.durationSeconds)}. `
+      + 'Until then its town keeps nothing back for it and can give from its stock.';
     details.append(summary);
     const list = document.createElement('ul');
     for (const entry of plan.waiting) {
+      const { name } = RESOURCE_CHECKER.celebrations[entry.type];
       const item = document.createElement('li');
       item.dataset.partyWaitingTown = String(entry.town.id);
+      item.dataset.partyWaitingType = entry.type;
       const time = document.createElement('span');
       time.textContent = entry.role === 'unknown'
-        ? 'end time unknown, kept out of the plan'
-        : `ends in ${formatPartyLockTime(entry.secondsLeft)} · planned in ${formatPartyLockTime(entry.secondsLeft - plan.horizonSeconds)}`;
+        ? `${name} end time unknown, kept out of the plan`
+        : `${name} ends in ${formatPartyLockTime(entry.secondsLeft)} · planned in ${formatPartyLockTime(entry.secondsLeft - entry.horizonSeconds)}`;
       item.append(makeResourceTownLink(entry.town, 'egeltools-resource-checker__town-link'), time);
       list.append(item);
     }
@@ -8643,7 +8850,7 @@
           title="Close" aria-label="Close resource checker">&times;</button>
       </div>
       <div class="egeltools-resource-checker__scope">
-        <span id="${RESOURCE_CHECKER.scopeId}">City parties only</span>
+        <span id="${RESOURCE_CHECKER.scopeId}">City parties and theaters</span>
         <span title="The plan is a snapshot: reopen the window or press ↻ to update it.">Snapshot · reopen or ↻ to update</span>
       </div>
       <div id="${RESOURCE_CHECKER.bodyId}" aria-live="polite">
@@ -8708,15 +8915,19 @@
     );
     const scope = panel.querySelector(`#${RESOURCE_CHECKER.scopeId}`);
     if (scope) {
+      const { theater } = plan.celebrations;
       scope.textContent = `Speed ${snapshot.speed}${snapshot.speedKnown ? '' : ' (assumed)'}`
-        + ` · ${formatPartyLockTime(plan.durationSeconds)} parties · planned ${formatPartyLockTime(plan.horizonSeconds)} before they end`;
+        + ` · parties planned ${formatPartyLockTime(plan.horizonSeconds)} and theaters ${formatPartyLockTime(theater.horizonSeconds)} before they end`;
       scope.title = [
-        'Towns with no city party running get the full party cost now; their own production is not counted.',
-        `A running party is planned once it ends within ${formatPartyLockTime(plan.horizonSeconds)}, a third of a party on this world. `
+        'Towns with no city party or theater running get its full cost now; their own production is not counted.',
+        `A running party is planned once it ends within ${formatPartyLockTime(plan.horizonSeconds)} and a theater once it ends within ${formatPartyLockTime(theater.horizonSeconds)}: `
+          + `a third of their length on this world (${formatPartyLockTime(plan.durationSeconds)} and ${formatPartyLockTime(theater.durationSeconds)}). `
           + `Its production and a farm village claim every ${RESOURCE_CHECKER.farmClaimIntervalSeconds / 60} minutes until then are counted, and it keeps back only what those will not bring in.`,
-        'Towns whose party ends later, and towns that cannot hold a party, keep nothing back. Theaters are ignored.',
-        'Idle towns come first, cheapest to complete first, then running parties by their end time. '
-          + 'Each town gets the sources whose last shipment arrives soonest, with as few trades as possible. Shipments already on their way are counted.',
+        'Towns whose celebration ends later, and towns that cannot hold one, keep nothing back for it.',
+        'A town with a party and a theater due funds the one that starts first, the party on a tie, and the other from what is left. '
+          + 'It never gets more than fits its warehouse now; the rest follows once a celebration starts.',
+        'Every town\'s next celebration is planned before any town\'s second one. Idle celebrations come first, cheapest to complete first, then running ones by their end time. '
+          + 'Each gets the sources whose last shipment arrives soonest, with as few trades as possible. Shipments already on their way are counted.',
       ].join('\n\n');
     }
     count.textContent = `${plan.tradeCount} ${plan.tradeCount === 1 ? 'trade' : 'trades'}`;
@@ -8725,8 +8936,8 @@
     if (!plan.receivers.length) {
       const state = document.createElement('p');
       state.className = 'egeltools-resource-checker__state';
-      state.textContent = 'No trades needed: every party town without a party has its resources, '
-        + `and no running party that ends within ${formatPartyLockTime(plan.horizonSeconds)} is short.`;
+      state.textContent = 'No trades needed: every town without a party or theater running has its resources, '
+        + 'and no running one that ends soon is short.';
       body.append(state);
     }
     for (const receiver of plan.receivers) body.append(makePartyReceiverSection(receiver, plan));

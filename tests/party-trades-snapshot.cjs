@@ -16,7 +16,10 @@ const context = vm.createContext({
   document: { createElement: () => ({}) },
   formatPartyLockTime: () => '1h 0m',
   getPartyTradesSnapshot: () => { reads++; return { now: 0, speed: 1, speedKnown: true, towns: [] }; },
-  buildPartyTradePlan: () => ({ receivers: [], waiting: [], tradeCount: 0, durationSeconds: 86400, horizonSeconds: 28800 }),
+  buildPartyTradePlan: () => ({
+    receivers: [], waiting: [], tradeCount: 0, durationSeconds: 86400, horizonSeconds: 28800,
+    celebrations: { theater: { durationSeconds: 432000, horizonSeconds: 144000 } },
+  }),
   clampResourceCheckerPanel() {},
 });
 vm.runInContext(extract('function renderResourceChecker(', 'function setResourceCheckerOpen('), context);
