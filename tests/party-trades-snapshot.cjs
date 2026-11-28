@@ -17,6 +17,7 @@ const context = vm.createContext({
   document: { createElement: () => ({}) },
   getResourceCheckerWindowMinutes: () => 90,
   getResourceCheckerData: () => { reads++; return { shortages: [], towns: [], minimums: {} }; },
+  buildPartyTradePlans: () => new Map(),
   clampResourceCheckerPanel() {},
 });
 vm.runInContext(extract('function renderResourceChecker(', 'function setResourceCheckerOpen('), context);
@@ -46,6 +47,7 @@ Object.assign(context, {
   updateResourceTradeButtons() {},
   getResourceCheckerData: () => { throw new Error('Must not recalculate on send'); },
   buildResourceDonorPlan: () => { throw new Error('Must not rebuild on send'); },
+  buildPartyTradePlans: () => { throw new Error('Must not rebuild on send'); },
   getTownAvailableTradeCapacity: () => capacity,
   getTownResources: () => ({ wood: 1000, stone: 1000, iron: 1000 }),
   getTownStorageCapacity: () => 10000,

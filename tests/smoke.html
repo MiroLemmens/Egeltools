@@ -1276,7 +1276,7 @@
         );
         console.assert(
           resourcePanel.querySelector('.egeltools-resource-checker__scope > span[title]')
-            ?.title.includes('Prefers shorter routes, then complete coverage'),
+            ?.title.includes('the slowest shipment across all party towns arrives as early as possible'),
           'The Party trades window should explain its arrival-time optimization',
         );
         const spartaTradeTimeResources = window.__towns[103].resources();
@@ -1286,23 +1286,33 @@
         // Above the 5,000 floor Sparta now spares 1,000 wood only, like Thèbes spares 1,000 iron.
         Object.assign(spartaTradeTimeResources, { wood: 6000, stone: 5001, iron: 5001 });
         Object.assign(thebesTradeTimeResources, { wood: 15001, stone: 18001, iron: 16000 });
-        window.__towns[103].setAvailableTradeCapacity(1000);
-        window.__towns[102].setAvailableTradeCapacity(1000);
+        window.__towns[103].setAvailableTradeCapacity(2500);
+        window.__towns[102].setAvailableTradeCapacity(2500);
+        window.Game.game_speed = 1;
         resourcePanel.querySelector('#egeltools-resource-checker-refresh').click();
-        const tradeTimeDonors = resourcePanel.querySelectorAll(
+        const tradeTimeDonors = [...resourcePanel.querySelectorAll(
           '[data-resource-shortage-town="101"] .egeltools-resource-checker__donor',
-        );
+        )];
+        const donorTradeSeconds = tradeTimeDonors.map((row) => {
+          const [hours, minutes, seconds] = (row.querySelector('.egeltools-resource-checker__donor-distance')
+            .textContent.match(/^(\d{2}):(\d{2}):(\d{2}) · /) || []).slice(1).map(Number);
+          return hours * 3600 + minutes * 60 + seconds;
+        });
         console.assert(
           tradeTimeDonors.length === 2
-            && tradeTimeDonors[0].textContent.includes('Sparta')
-            && tradeTimeDonors[0].textContent.includes('5.0 fields')
-            && tradeTimeDonors[1].textContent.includes('Thèbes'),
-          'Equally incomplete donor options should prefer the shorter trade time before partial coverage',
+            && tradeTimeDonors.some((row) => row.textContent.includes('Sparta') && row.textContent.includes('5.0 fields'))
+            && tradeTimeDonors.some((row) => row.textContent.includes('Thèbes'))
+            && donorTradeSeconds.every((seconds) => Number.isFinite(seconds))
+            && donorTradeSeconds[0] <= donorTradeSeconds[1],
+          'Both partial sources should be used and listed by trade time, shown once the world speed is known',
         );
+        delete window.Game.game_speed;
         Object.assign(spartaTradeTimeResources, originalSpartaTradeTimeResources);
         Object.assign(thebesTradeTimeResources, originalThebesTradeTimeResources);
         window.__towns[103].setAvailableTradeCapacity(20000);
-        window.__towns[102].setAvailableTradeCapacity(500);
+        // Thèbes has merchants to spare but only 500 stone above its reserve.
+        window.__towns[102].setAvailableTradeCapacity(2500);
+        thebesTradeTimeResources.stone = 18500;
         resourcePanel.querySelector('#egeltools-resource-checker-refresh').click();
         const athensPartyResources = window.__towns[101].resources();
         const originalAthensWood = athensPartyResources.wood;
@@ -1336,9 +1346,17 @@
             && !activeResourceRow.textContent.includes('Thèbes')
             && deferredRemainder >= 900
             && deferredRemainder <= 1000,
-          'A capacity-limited trade should be deferred when it would leave a sub-500 remainder',
+          'A stock-limited trade should be deferred when it would leave a sub-500 remainder',
         );
-        window.__towns[102].setAvailableTradeCapacity(1000);
+        thebesTradeTimeResources.stone = originalThebesTradeTimeResources.stone;
+        window.__towns[102].setAvailableTradeCapacity(2000);
+        resourcePanel.querySelector('#egeltools-resource-checker-refresh').click();
+        console.assert(
+          !resourcePanel.querySelector('[data-resource-shortage-town="101"] [data-trade-donor-id="102"]')
+            && resourcePanel.querySelector('[data-resource-shortage-town="101"] [data-trade-donor-id="103"]'),
+          'A town with less than 2,500 free merchant capacity should not be offered as a source',
+        );
+        window.__towns[102].setAvailableTradeCapacity(2500);
         resourcePanel.querySelector('#egeltools-resource-checker-refresh').click();
         activeResourceRow = resourcePanel.querySelector('[data-resource-shortage-town="101"]');
         donorRows = activeResourceRow.querySelectorAll('.egeltools-resource-checker__donor');
@@ -1351,15 +1369,18 @@
           )),
           'Donor cards should keep every resource and action inside the trade window',
         );
+        const spartaDonorButton = activeResourceRow.querySelector('[data-trade-donor-id="103"]');
+        const thebesDonorButton = activeResourceRow.querySelector('[data-trade-donor-id="102"]');
         console.assert(
-          donorRows[0].textContent.includes('Sparta')
-            && donorRows[1].textContent.includes('Thèbes'),
+          spartaDonorButton && thebesDonorButton
+            && Object.keys(JSON.parse(spartaDonorButton.dataset.tradeAmounts)).length === 3
+            && Object.keys(JSON.parse(thebesDonorButton.dataset.tradeAmounts)).join() === 'stone',
           'Donor matching should prefer the town covering most deficits, then add a source that closes the remainder',
         );
         console.assert(
           (() => {
             const finalTradeTotal = Number(
-              donorRows[1].querySelector('[data-trade-donor-id="102"]')
+              thebesDonorButton
                 ?.title.match(/Send these ([\d,]+) resources/)?.[1].replaceAll(',', ''),
             );
             return finalTradeTotal >= 900 && finalTradeTotal <= 1000;
@@ -1371,7 +1392,7 @@
             )]
               .every((amount) => Number(amount.title.split(':')[1].replaceAll(',', '').trim()) >= 500)
           ))
-            && donorRows[1].querySelector('[data-trade-donor-id="102"]'),
+            && thebesDonorButton,
           'Every resource amount should be at least 500 and a capable donor should close the remainder cleanly',
         );
         console.assert(
@@ -1380,7 +1401,7 @@
         );
         const resourceBody = resourcePanel.querySelector('#egeltools-resource-checker-body');
         resourceBody.style.maxHeight = '65px';
-        donorRows[0].querySelector('[data-trade-donor-id="103"]').focus();
+        activeResourceRow.querySelector('[data-trade-donor-id="103"]').focus();
         resourceBody.scrollTop = 35;
         resourcePanel.querySelector('#egeltools-resource-checker-refresh').click();
         console.assert(
