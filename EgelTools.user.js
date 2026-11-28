@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         EgelTools
-// @version      1.2.126
+// @version      1.2.127
 // @updateURL    https://files.miro23.uk/egeltools/EgelTools.user.js?channel=stable
 // @downloadURL  https://files.miro23.uk/egeltools/EgelTools.user.js?channel=stable
 // @description  A Grepolis toolkit. Privacy: optional external audio, images, YouTube embeds, and the optional Google Drive sync contact their providers and disclose your IP address and standard request headers.
@@ -19,7 +19,7 @@
 
   const APP = Object.freeze({
     name: 'EgelTools',
-    version: '1.2.126',
+    version: '1.2.127',
     launcherId: 'egeltools-launcher',
     toolDockId: 'egeltools-tool-dock',
     toolDockActionsId: 'egeltools-tool-dock-actions',
@@ -182,6 +182,13 @@
     tradeModelSyncGraceSeconds: 2 * 60,
     tradeDonorCooldownSeconds: 10,
     minimumTradeAmount: 500,
+    // Farm village exchanges must return more than this share of what they take.
+    minimumFarmTradeRatio: 0.8,
+    // A town is a source only while this much merchant capacity is free.
+    minimumDonorTradeCapacity: 2500,
+    // How many ranked sources the planner tries per shipment before it falls
+    // back to the max-flow amounts for that town.
+    donorPlanCandidateAttempts: 5,
     minimumRelativeTradeSaving: 0.1,
     donorFloor: 5000,
     loyaltyClaimInterval: 13 * 60,
@@ -3259,7 +3266,7 @@
                       Party trades: exclude theaters
                     </label>
                     <label class="egeltools-settings__option" for="egeltools-party-farm-trades"
-                      title="Use farm villages with a ratio above 1 in two-step trade chains.">
+                      title="Party towns first trade with the farm villages on their own island (ratio above ${RESOURCE_CHECKER.minimumFarmTradeRatio}, spare stock only, Captain required), then receive shipments from your other towns. On by default.">
                       <input id="egeltools-party-farm-trades" type="checkbox"> Party trades: farm villages
                     </label>
                   </div>
@@ -3491,7 +3498,7 @@
     });
 
     const farmTradesSetting = settingsWindow.querySelector('#egeltools-party-farm-trades');
-    farmTradesSetting.checked = localStorage.getItem('egeltools_party_farm_trades') === 'on';
+    farmTradesSetting.checked = localStorage.getItem('egeltools_party_farm_trades') !== 'off';
     farmTradesSetting.addEventListener('change', () => {
       localStorage.setItem('egeltools_party_farm_trades', farmTradesSetting.checked ? 'on' : 'off');
       renderResourceChecker(true);
@@ -7019,9 +7026,8 @@
     return Number.isFinite(speed) && speed >= 1 && speed <= 6 ? speed : null;
   }
 
-  function calculateTownTradeDuration(distance, sameIsland) {
-    const speed = getTradeWorldSpeed();
-    if (!Number.isFinite(distance) || distance < 0 || speed === null) return null;
+  function calculateTownTradeDuration(distance, sameIsland, speed = getTradeWorldSpeed()) {
+    if (!Number.isFinite(distance) || distance < 0 || !(speed > 0)) return null;
     // Merchants need a 900 / 8 s setup and travel at 60 * speed, with map
     // distances scaled by 50 like unit movements. The same rule applies on
     // and between islands.
@@ -7946,12 +7952,16 @@
 
   function compareResourceTradeTargets(left, right, plans) {
     const idleDifference = Number(left.partyForecast.active) - Number(right.partyForecast.active);
-    const routeDistance = (town) => {
+    // Idle towns whose slowest planned shipment arrives first come first.
+    const longestTrip = (town) => {
       const donors = plans.get(String(town.id))?.donors || [];
-      return donors.length ? Math.max(...donors.map((donor) => donor.distance)) : Infinity;
+      return donors.length
+        ? Math.max(...donors.map((donor) => donor.travelSeconds ?? donor.distance))
+        : Infinity;
     };
+    const tripDifference = !left.partyForecast.active ? longestTrip(left) - longestTrip(right) : 0;
     return idleDifference
-      || (!left.partyForecast.active ? routeDistance(left) - routeDistance(right) : 0)
+      || (Number.isNaN(tripDifference) ? 0 : tripDifference)
       || left.partyForecast.secondsRemaining - right.partyForecast.secondsRemaining
       || left.name.localeCompare(right.name);
   }
@@ -8047,8 +8057,14 @@
 
   const partyFarmTradesPending = new Set();
 
-  function buildPartyFarmTrades(town, minimums, reservations = new Map()) {
-    if (localStorage.getItem('egeltools_party_farm_trades') !== 'on' || !isCaptainActive()) return [];
+  // Farm villages are a party town's first source: they sit on its own island
+  // and answer within minutes. Every owned village with a ratio above the
+  // minimum is used once, best ratio first, until the shortfall is covered.
+  // The town only gives stock above its own celebration reserve and the floor.
+  // The villages belong to the player, not to one town, so usedFarmIds is
+  // shared across a snapshot: two towns on one island never plan one village.
+  function buildPartyFarmTrades(town, minimums, reservations = new Map(), usedFarmIds = new Set()) {
+    if (localStorage.getItem('egeltools_party_farm_trades') === 'off' || !isCaptainActive()) return [];
     const context = getIslandUtilityModelContext();
     if (!context || partyFarmTradesPending.has(String(town.id))
       || [...resourceTradesInFlight].some(key => key.split(':').includes(String(town.id)))) return [];
@@ -8059,11 +8075,12 @@
       Math.max(0, town.resources[resource] - Math.max(minimums[resource] || 0,
         forecast?.reserveNow?.[resource] || 0) - (reserved.resources[resource] || 0))]));
     const remaining = { ...(town.transferDeficits || town.deficits) };
-    // Only positive exchanges: the farm village must return more than it receives.
+    const minimumRatio = RESOURCE_CHECKER.minimumFarmTradeRatio;
     const routes = [];
     for (const [farmId, farm] of context.farmTownById) {
       const relation = context.relationByFarmTownId.get(farmId);
-      if (partyFarmTradesPending.has(`fv:${farmId}`) || !relation || Number(getFirstMethodValue(relation, ['getRelationStatus'], ['relation_status'])) !== 1) continue;
+      if (usedFarmIds.has(farmId) || partyFarmTradesPending.has(`fv:${farmId}`) || !relation
+        || Number(getFirstMethodValue(relation, ['getRelationStatus'], ['relation_status'])) !== 1) continue;
       const x = getFirstMethodValue(farm, ['getIslandX'], ['island_x']);
       const y = getFirstMethodValue(farm, ['getIslandY'], ['island_y']);
       if (x == null || y == null || Number(x) !== town.islandX || Number(y) !== town.islandY) continue;
@@ -8071,7 +8088,7 @@
       const receive = getFirstMethodValue(farm, ['getResourceOffer'], ['resource_offer']);
       const ratio = Number(getFirstMethodValue(relation, ['getTradeRatio'], ['trade_ratio']));
       const relationId = getFirstMethodValue(relation, ['getId'], ['id']);
-      if (!(ratio > 1) || relationId == null || give === receive
+      if (!(ratio > minimumRatio) || relationId == null || give === receive
         || !RESOURCE_CHECKER.resources.includes(give) || !RESOURCE_CHECKER.resources.includes(receive)) continue;
       routes.push({ farmId, relationId, give, receive, ratio });
     }
@@ -8080,14 +8097,12 @@
     const trades = [];
     const receivedTotals = {};
     const sentTotals = {};
-    const usedFarmIds = new Set();
-    const firstTradeByExchange = new Map();
+    // Each village trades once per snapshot: its ratio drops after a trade.
+    // A later village for the same exchange only helps once an earlier one
+    // hit the 3,000 limit; otherwise stock, merchants, room or the deficit
+    // already ran out and the checks below skip it.
     for (const route of routes) {
-      // Use one farm village per exchange. A second one only tops up a
-      // remainder after the first trade used the full 3,000 resources.
-      const exchange = `${route.give}:${route.receive}`;
-      const first = firstTradeByExchange.get(exchange);
-      if (first && first.amount < ISLAND_UTILITIES.maximumTradeAmount) continue;
+      if (usedFarmIds.has(route.farmId)) continue;
       if (!available[route.give] || !(remaining[route.receive] > 0)) continue;
       const room = storage - town.resources[route.receive]
         - (town.incomingResources?.[route.receive] || 0) - (receivedTotals[route.receive] || 0);
@@ -8095,10 +8110,9 @@
         ISLAND_UTILITIES.maximumTradeAmount, Math.ceil(remaining[route.receive] / route.ratio), room / route.ratio));
       if (!Number.isFinite(amount) || amount < ISLAND_UTILITIES.minimumTradeAmount) continue;
       const received = Math.floor(amount * route.ratio);
-      if (received <= amount) continue;
+      if (received <= 0) continue;
       const trade = { ...route, amount, received };
       trades.push(trade);
-      if (!first) firstTradeByExchange.set(exchange, trade);
       usedFarmIds.add(route.farmId);
       receivedTotals[route.receive] = (receivedTotals[route.receive] || 0) + received;
       sentTotals[route.give] = (sentTotals[route.give] || 0) + amount;
@@ -8106,10 +8120,11 @@
       capacity -= amount;
       remaining[route.receive] = Math.max(0, remaining[route.receive] - received);
     }
-    // When no direct exchange closes a deficit, chain two positive exchanges
-    // (for example wood -> stone -> iron). Both steps start at once: the second
-    // step spends stock that the first step replaces, and each chain stops at
-    // the exact missing amount instead of creating surplus.
+    // When no direct exchange closes a deficit, chain two exchanges (for
+    // example wood -> stone -> iron) whose combined ratio is also above the
+    // minimum. Both steps start at once: the second step spends stock that
+    // the first step replaces, and each chain stops at the exact missing
+    // amount instead of creating surplus.
     for (const finalResource of RESOURCE_CHECKER.resources) {
       for (const second of routes) {
         if (second.receive !== finalResource || usedFarmIds.has(second.farmId)) continue;
@@ -8117,7 +8132,8 @@
           if (!(remaining[finalResource] > 0)
             || capacity < 2 * ISLAND_UTILITIES.minimumTradeAmount) break;
           if (first.receive !== second.give || first.give === finalResource
-            || first.farmId === second.farmId || usedFarmIds.has(first.farmId)) continue;
+            || first.farmId === second.farmId || usedFarmIds.has(first.farmId)
+            || !(first.ratio * second.ratio > minimumRatio)) continue;
           const intermediateResource = second.give;
           const secondNeeded = Math.ceil(remaining[finalResource] / second.ratio);
           const firstAmount = Math.floor(Math.min(ISLAND_UTILITIES.maximumTradeAmount,
@@ -8137,7 +8153,7 @@
             - (receivedTotals[intermediateResource] || 0) + (sentTotals[intermediateResource] || 0);
           if (intermediate - secondAmount > intermediateRoom) continue;
           const received = Math.floor(secondAmount * second.ratio);
-          if (received <= secondAmount) continue;
+          if (received <= 0) continue;
           trades.push({
             give: first.give,
             receive: finalResource,
@@ -8162,6 +8178,17 @@
       }
     }
     return trades;
+  }
+
+  // Net resources the planned village trades add to the town's warehouse, so
+  // city shipments leave room for them.
+  function getPartyFarmTradeNetReceived(trades) {
+    const net = Object.fromEntries(RESOURCE_CHECKER.resources.map((resource) => [resource, 0]));
+    for (const step of trades.flatMap((trade) => trade.steps || [trade])) {
+      net[step.receive] += step.received;
+      net[step.give] -= step.amount;
+    }
+    return Object.fromEntries(Object.entries(net).map(([resource, amount]) => [resource, Math.max(0, amount)]));
   }
 
   function isSamePartyFarmTrade(planned, fresh) {
@@ -8310,110 +8337,409 @@
     };
   }
 
-  function buildResourceDonorPlan(targetTown, allTowns, minimums, reservations = new Map()) {
+  // Travel time of a city shipment, including Captain's halving off the
+  // island. Without a known world speed the speed-1 time ranks routes in the
+  // same order. An unknown position makes the route a last resort.
+  function getPartyTradeRouteSeconds(donor, target) {
+    const distance = getResourceTownDistance(target, donor);
+    const sameIsland = Number.isFinite(donor.islandX) && Number.isFinite(donor.islandY)
+      && donor.islandX === target.islandX && donor.islandY === target.islandY;
+    const seconds = calculateTownTradeDuration(distance, sameIsland)
+      ?? calculateTownTradeDuration(distance, sameIsland, 1);
+    return Number.isFinite(seconds) ? seconds : Number.POSITIVE_INFINITY;
+  }
+
+  // Source towns for city shipments. A source keeps what its own
+  // celebrations still need after its production, loyalty claims and
+  // incoming trades, and never less than the floor. A town short of one
+  // resource for its own celebration can still give its surplus of another.
+  // A town is only a source while it has the minimum free merchant capacity,
+  // and planned shipments share what is left after earlier reservations.
+  function collectPartyTradeDonors(allTowns, minimums, reservations, pendingOutgoingTownIds) {
     const tradeLockedTownIds = new Set(Object.keys(reconcileTownTradeLocks(
       allTowns.map((town) => town.model).filter(Boolean),
     )));
-    const targetStorage = getTownStorageCapacity(targetTown.model);
-    const { incomingByTown, pendingOutgoingTownIds } = getIncomingTradeResourcesByTown(new Map());
-    const incoming = incomingByTown.get(String(targetTown.id)) || {};
-    const remaining = { ...(targetTown.transferDeficits || targetTown.deficits) };
-    if (!Number.isFinite(targetStorage) || targetStorage <= 0
-      || typeof window.gpAjax?.ajaxPost !== 'function'
-      || [...resourceTradesInFlight].some((key) => key.startsWith(`${targetTown.id}:`))) {
-      return { donors: [], remaining };
-    }
-    const receiverSpace = Object.fromEntries(RESOURCE_CHECKER.resources.map((resource) => (
-      [resource, Number.isFinite(targetTown.resources[resource])
-        ? Math.max(0, targetStorage - targetTown.resources[resource] - (incoming[resource] || 0))
-        : 0]
-    )));
-    let candidates = allTowns.flatMap((town) => {
-      if (partyFarmTradesPending.has(String(town.id)) || partyFarmTradesPending.has(String(targetTown.id))
-        || String(town.id) === String(targetTown.id)
+    return allTowns.flatMap((town) => {
+      const townId = String(town.id);
+      if (partyFarmTradesPending.has(townId)
         || town.awaitingTradeModel
-        || pendingOutgoingTownIds.has(String(town.id))
+        || pendingOutgoingTownIds.has(townId)
         || [...resourceTradesInFlight].some((key) => key.endsWith(`:${town.id}`))
-        || tradeLockedTownIds.has(String(town.id))) return [];
-      // A source town keeps what its own celebrations still need after its
-      // production, loyalty claims and incoming trades, and never less than
-      // the configured floor. A town short of one resource for its own
-      // celebration can still give away its surplus of another.
+        || tradeLockedTownIds.has(townId)) return [];
+      const liveCapacity = getTownAvailableTradeCapacity(town.model);
+      if (liveCapacity === null || liveCapacity < RESOURCE_CHECKER.minimumDonorTradeCapacity) return [];
+      const reserved = reservations.get(townId) || { total: 0, resources: {} };
       const available = Object.fromEntries(Object.entries(minimums).map(([resource, minimum]) => {
         const protectedStock = Math.max(minimum, town.partyForecast?.reserveNow?.[resource] || 0);
-        return [resource, Math.max(0, town.resources[resource] - protectedStock
-          - (reservations.get(String(town.id))?.resources[resource] || 0))];
+        return [resource, Math.max(0, Math.floor(town.resources[resource] - protectedStock
+          - (reserved.resources[resource] || 0)))];
       }));
-      const liveCapacity = getTownAvailableTradeCapacity(town.model);
-      const tradeCapacity = liveCapacity === null ? 0 : Math.max(0, liveCapacity
-        - (reservations.get(String(town.id))?.total || 0));
-      return Object.values(available).some((amount) => amount > 0) && tradeCapacity !== 0
-        ? [{
-          ...town,
-          available,
-          tradeCapacity,
-          distance: getResourceTownDistance(targetTown, town),
-        }]
+      const tradeCapacity = Math.max(0, liveCapacity - reserved.total);
+      return Object.values(available).some((amount) => amount > 0) && tradeCapacity > 0
+        ? [{ ...town, available, tradeCapacity }]
         : [];
     });
-    const donors = [];
+  }
 
-    while (
-      candidates.length
-      && Object.values(remaining).some((amount) => amount > 0)
-    ) {
-      const ranked = candidates.map((candidate) => {
-        const allocation = buildCandidateResourceContributions(remaining, candidate, receiverSpace);
-        const { contributions, resourcesCovered, fullyCovered } = allocation;
-        const coverage = Object.entries(contributions).reduce((total, [resource, amount]) => (
-          total + Math.min(amount, remaining[resource]) / remaining[resource]
-        ), 0);
-        return { candidate, contributions, resourcesCovered, fullyCovered, coverage };
-      }).filter((rankedCandidate) => rankedCandidate.resourcesCovered > 0)
-        .sort((left, right) => (
-          left.candidate.distance - right.candidate.distance
-          || right.fullyCovered - left.fullyCovered
-          || right.coverage - left.coverage
-          || right.resourcesCovered - left.resourcesCovered
-          || left.candidate.name.localeCompare(right.candidate.name)
-        ));
-      if (!ranked.length) break;
-
-      const best = ranked[0];
-      const total = Object.values(best.contributions).reduce((sum, amount) => sum + amount, 0);
-      const donorId = String(best.candidate.id);
-      const reserved = reservations.get(donorId) || { total: 0, resources: {} };
-      reserved.total += total;
-      for (const [resource, amount] of Object.entries(best.contributions)) {
-        reserved.resources[resource] = (reserved.resources[resource] || 0) + amount;
-      }
-      reservations.set(donorId, reserved);
-      donors.push({
-        ...best.candidate,
-        contributions: best.contributions,
-        total,
-        canTrade: best.candidate.tradeCapacity !== null
-          && best.candidate.tradeCapacity >= total
-          && typeof window.gpAjax?.ajaxPost === 'function',
-        tradeUnavailableReason: best.candidate.tradeCapacity === null
-          ? 'Grepolis trade capacity is not available yet'
-          : best.candidate.tradeCapacity < total
-            ? 'Not enough merchants are available'
-            : typeof window.gpAjax?.ajaxPost !== 'function'
-              ? 'Grepolis trade service is unavailable'
-              : '',
+  // Max-flow (Dinic) over one snapshot's shipments. Nodes carry the resource,
+  // so one commodity is enough: source -> source town (free merchants) ->
+  // source town x resource (spare stock) -> party town x resource -> sink
+  // (what is still missing, capped by warehouse room). A route only opens
+  // when its ready time is within the party town's threshold.
+  function solvePartyTradeMaxFlow(network, thresholds) {
+    const { donors, targets, routes } = network;
+    const resources = RESOURCE_CHECKER.resources;
+    const width = resources.length;
+    const source = 0;
+    const sink = 1;
+    const donorNode = (donorIndex) => 2 + donorIndex;
+    const donorResourceNode = (donorIndex, resourceIndex) => (
+      2 + donors.length + donorIndex * width + resourceIndex
+    );
+    const targetResourceNode = (targetIndex, resourceIndex) => (
+      2 + donors.length * (1 + width) + targetIndex * width + resourceIndex
+    );
+    const nodeCount = 2 + donors.length * (1 + width) + targets.length * width;
+    const adjacency = Array.from({ length: nodeCount }, () => []);
+    const edgeTo = [];
+    const edgeCapacity = [];
+    // Forward edges get even indexes and their residual partner the next odd
+    // one, so `edge ^ 1` finds the partner.
+    const addEdge = (from, to, capacity) => {
+      const amount = Math.floor(Number(capacity));
+      if (!(amount > 0)) return -1;
+      adjacency[from].push(edgeTo.length);
+      edgeTo.push(to);
+      edgeCapacity.push(amount);
+      adjacency[to].push(edgeTo.length);
+      edgeTo.push(from);
+      edgeCapacity.push(0);
+      return edgeTo.length - 2;
+    };
+    const demand = (target, resource) => Math.min(
+      Math.max(0, target.remaining[resource] || 0),
+      Math.max(0, target.space[resource] || 0),
+    );
+    // Stock or merchants below the shipment minimum can never be sent, so
+    // the flow ignores them instead of promising coverage from fragments.
+    const usable = (amount) => (amount >= RESOURCE_CHECKER.minimumTradeAmount ? amount : 0);
+    donors.forEach((donor, donorIndex) => {
+      addEdge(source, donorNode(donorIndex), usable(donor.capacity));
+      resources.forEach((resource, resourceIndex) => {
+        addEdge(donorNode(donorIndex), donorResourceNode(donorIndex, resourceIndex), usable(donor.spare[resource]));
       });
-      for (const [resource, amount] of Object.entries(best.contributions)) {
-        remaining[resource] = Math.max(0, remaining[resource] - amount);
-        receiverSpace[resource] = Math.max(0, receiverSpace[resource] - amount);
+    });
+    targets.forEach((target, targetIndex) => resources.forEach((resource, resourceIndex) => {
+      addEdge(targetResourceNode(targetIndex, resourceIndex), sink, demand(target, resource));
+    }));
+    const routeEdges = routes.map((route) => (
+      route.readySeconds <= thresholds[route.targetIndex]
+        ? resources.map((resource, resourceIndex) => addEdge(
+          donorResourceNode(route.donorIndex, resourceIndex),
+          targetResourceNode(route.targetIndex, resourceIndex),
+          Math.min(donors[route.donorIndex].spare[resource] || 0, demand(targets[route.targetIndex], resource)),
+        ))
+        : null
+    ));
+
+    const level = new Array(nodeCount);
+    const nextEdge = new Array(nodeCount);
+    const buildLevels = () => {
+      level.fill(-1);
+      level[source] = 0;
+      const queue = [source];
+      for (let head = 0; head < queue.length; head += 1) {
+        const node = queue[head];
+        for (const edge of adjacency[node]) {
+          if (edgeCapacity[edge] > 0 && level[edgeTo[edge]] < 0) {
+            level[edgeTo[edge]] = level[node] + 1;
+            queue.push(edgeTo[edge]);
+          }
+        }
       }
-      candidates = candidates.filter((candidate) => String(candidate.id) !== String(best.candidate.id));
+      return level[sink] >= 0;
+    };
+    const push = (node, limit) => {
+      if (node === sink) return limit;
+      for (; nextEdge[node] < adjacency[node].length; nextEdge[node] += 1) {
+        const edge = adjacency[node][nextEdge[node]];
+        const to = edgeTo[edge];
+        if (!(edgeCapacity[edge] > 0) || level[to] !== level[node] + 1) continue;
+        const pushed = push(to, Math.min(limit, edgeCapacity[edge]));
+        if (pushed > 0) {
+          edgeCapacity[edge] -= pushed;
+          edgeCapacity[edge ^ 1] += pushed;
+          return pushed;
+        }
+      }
+      return 0;
+    };
+    let value = 0;
+    while (buildLevels()) {
+      nextEdge.fill(0);
+      for (let pushed = push(source, Infinity); pushed > 0; pushed = push(source, Infinity)) value += pushed;
+    }
+    const flows = routeEdges.map((edges) => (edges
+      ? Object.fromEntries(resources.map((resource, resourceIndex) => (
+        [resource, edges[resourceIndex] < 0 ? 0 : edgeCapacity[edges[resourceIndex] ^ 1]]
+      )))
+      : null));
+    return { value, flows };
+  }
+
+  // City shipments for every party town of a snapshot, planned together:
+  // 1. the most that can be covered at all;
+  // 2. the shortest "longest trip" across all towns that still covers it;
+  // 3. each town, most urgent first, as fast as the shared sources allow;
+  // 4. within those limits, as few trades as possible.
+  // A route is ready at max(celebration end, travel time): a shipment to a
+  // party ending in an hour is on time whether it takes 5 or 55 minutes, so
+  // the near sources stay free for towns that need resources now.
+  function buildPartyTradePlans(targetTowns, allTowns, minimums, reservations = new Map()) {
+    const plans = new Map();
+    const { incomingByTown, pendingOutgoingTownIds } = getIncomingTradeResourcesByTown(new Map());
+    const canPost = typeof window.gpAjax?.ajaxPost === 'function';
+    const targets = [];
+    for (const town of targetTowns) {
+      const remaining = Object.fromEntries(Object.entries(town.transferDeficits || town.deficits || {})
+        .map(([resource, amount]) => [resource, Math.max(0, Math.ceil(Number(amount) || 0))]));
+      const storage = getTownStorageCapacity(town.model);
+      plans.set(String(town.id), {
+        donors: [],
+        remaining: Object.fromEntries(Object.entries(remaining).filter(([, amount]) => amount > 0)),
+      });
+      if (!canPost || !Number.isFinite(storage) || storage <= 0
+        || partyFarmTradesPending.has(String(town.id))
+        || [...resourceTradesInFlight].some((key) => key.startsWith(`${town.id}:`))
+        || !Object.values(remaining).some((amount) => amount > 0)) continue;
+      const incoming = incomingByTown.get(String(town.id)) || {};
+      const farmReceived = town.farmTradeReceived || {};
+      const space = Object.fromEntries(RESOURCE_CHECKER.resources.map((resource) => (
+        [resource, Number.isFinite(town.resources?.[resource])
+          ? Math.max(0, Math.floor(storage - town.resources[resource] - (incoming[resource] || 0)
+            - (farmReceived[resource] || 0)))
+          : 0]
+      )));
+      targets.push({
+        town,
+        remaining,
+        space,
+        start: Math.max(0, Number(town.partyForecast?.secondsRemaining) || 0),
+        shipments: new Map(),
+      });
+    }
+    if (!targets.length) return plans;
+    // Idle celebrations first, then the celebration ending soonest.
+    targets.sort((left, right) => (
+      Number(Boolean(left.town.partyForecast?.active)) - Number(Boolean(right.town.partyForecast?.active))
+      || left.start - right.start
+      || String(left.town.name).localeCompare(String(right.town.name))
+    ));
+
+    const donors = collectPartyTradeDonors(allTowns, minimums, reservations, pendingOutgoingTownIds)
+      .map((town) => ({ town, spare: { ...town.available }, capacity: town.tradeCapacity }));
+    const routes = [];
+    targets.forEach((target, targetIndex) => donors.forEach((donor, donorIndex) => {
+      if (String(donor.town.id) === String(target.town.id)) return;
+      const travelSeconds = getPartyTradeRouteSeconds(donor.town, target.town);
+      routes.push({ targetIndex, donorIndex, travelSeconds, readySeconds: Math.max(target.start, travelSeconds) });
+    }));
+    const network = { targets, donors, routes };
+    const solve = (thresholds) => solvePartyTradeMaxFlow(network, thresholds);
+    const coverable = solve(targets.map(() => Number.POSITIVE_INFINITY)).value;
+
+    if (coverable > 0) {
+      // The smallest candidate limit that still covers everything coverable.
+      // The largest candidate always does, because it opens every route.
+      const lowestLimit = (candidates, thresholdsFor) => {
+        let low = 0;
+        let high = candidates.length - 1;
+        while (low < high) {
+          const middle = Math.floor((low + high) / 2);
+          if (solve(thresholdsFor(candidates[middle])).value >= coverable) high = middle;
+          else low = middle + 1;
+        }
+        return candidates[high];
+      };
+      const readyTimes = [...new Set(routes.map((route) => route.readySeconds))].sort((a, b) => a - b);
+      const longestTrip = lowestLimit(readyTimes, (limit) => targets.map(() => limit));
+      const thresholds = targets.map(() => longestTrip);
+      targets.forEach((target, targetIndex) => {
+        const ownTimes = [...new Set(routes
+          .filter((route) => route.targetIndex === targetIndex && route.readySeconds <= thresholds[targetIndex])
+          .map((route) => route.readySeconds))].sort((a, b) => a - b);
+        if (!ownTimes.length) return;
+        thresholds[targetIndex] = lowestLimit(ownTimes, (limit) => (
+          thresholds.map((value, index) => (index === targetIndex ? limit : value))
+        ));
+      });
+
+      const commit = (target, route, contributions) => {
+        const donor = donors[route.donorIndex];
+        const before = {
+          remaining: { ...target.remaining },
+          space: { ...target.space },
+          spare: { ...donor.spare },
+          capacity: donor.capacity,
+          shipment: target.shipments.get(route.donorIndex),
+        };
+        const shipment = {
+          route,
+          contributions: { ...(before.shipment?.contributions || {}) },
+        };
+        let covered = 0;
+        for (const [resource, amount] of Object.entries(contributions)) {
+          covered += Math.min(amount, Math.max(0, target.remaining[resource] || 0),
+            Math.max(0, target.space[resource] || 0));
+          target.remaining[resource] = Math.max(0, (target.remaining[resource] || 0) - amount);
+          target.space[resource] = Math.max(0, (target.space[resource] || 0) - amount);
+          donor.spare[resource] = Math.max(0, (donor.spare[resource] || 0) - amount);
+          donor.capacity = Math.max(0, donor.capacity - amount);
+          shipment.contributions[resource] = (shipment.contributions[resource] || 0) + amount;
+        }
+        target.shipments.set(route.donorIndex, shipment);
+        return {
+          covered,
+          revert() {
+            Object.assign(target.remaining, before.remaining);
+            Object.assign(target.space, before.space);
+            Object.assign(donor.spare, before.spare);
+            donor.capacity = before.capacity;
+            if (before.shipment) target.shipments.set(route.donorIndex, before.shipment);
+            else target.shipments.delete(route.donorIndex);
+          },
+        };
+      };
+      const stillMissing = (target) => Object.values(target.remaining).some((amount) => amount > 0);
+
+      let baseline = coverable;
+      targets.forEach((target, targetIndex) => {
+        const openRoutes = routes.filter((route) => (
+          route.targetIndex === targetIndex && route.readySeconds <= thresholds[targetIndex]
+        ));
+        while (stillMissing(target)) {
+          // Prefer one source that covers the whole remainder, then the
+          // largest share, then the shorter trip.
+          const ranked = openRoutes.flatMap((route) => {
+            if (target.shipments.has(route.donorIndex)) return [];
+            const donor = donors[route.donorIndex];
+            const allocation = buildCandidateResourceContributions(
+              target.remaining,
+              { available: donor.spare, tradeCapacity: donor.capacity },
+              target.space,
+            );
+            if (!allocation.resourcesCovered) return [];
+            const coverage = Object.entries(allocation.contributions).reduce((total, [resource, amount]) => (
+              total + Math.min(amount, target.remaining[resource]) / target.remaining[resource]
+            ), 0);
+            return [{ route, allocation, coverage }];
+          }).sort((left, right) => (
+            right.allocation.fullyCovered - left.allocation.fullyCovered
+            || right.coverage - left.coverage
+            || left.route.travelSeconds - right.route.travelSeconds
+            || right.allocation.resourcesCovered - left.allocation.resourcesCovered
+            || String(donors[left.route.donorIndex].town.name)
+              .localeCompare(String(donors[right.route.donorIndex].town.name))
+          ));
+          // Accept a source only if the rest of the snapshot can still be
+          // covered as well as before.
+          let accepted = false;
+          for (const candidate of ranked.slice(0, RESOURCE_CHECKER.donorPlanCandidateAttempts)) {
+            const change = commit(target, candidate.route, candidate.allocation.contributions);
+            const after = solve(thresholds).value;
+            if (after + change.covered >= baseline) {
+              baseline = after;
+              accepted = true;
+              break;
+            }
+            change.revert();
+          }
+          if (accepted) continue;
+          // No ranked source keeps the plan intact: follow the max-flow
+          // amounts for this town, with the same 500 rules per shipment.
+          const { flows } = solve(thresholds);
+          const flowRoutes = openRoutes
+            .map((route) => ({ route, flow: flows[routes.indexOf(route)] }))
+            .filter(({ flow }) => flow && Object.values(flow).some((amount) => amount > 0))
+            .sort((left, right) => left.route.travelSeconds - right.route.travelSeconds);
+          for (const { route, flow } of flowRoutes) {
+            const donor = donors[route.donorIndex];
+            const available = Object.fromEntries(Object.entries(flow).map(([resource, amount]) => [
+              resource,
+              amount > 0
+                ? Math.min(donor.spare[resource] || 0, Math.max(amount, RESOURCE_CHECKER.minimumTradeAmount))
+                : 0,
+            ]));
+            const allocation = buildCandidateResourceContributions(
+              target.remaining,
+              { available, tradeCapacity: donor.capacity },
+              target.space,
+            );
+            if (allocation.resourcesCovered) commit(target, route, allocation.contributions);
+          }
+          baseline = solve(thresholds).value;
+          break;
+        }
+      });
+
+      // The flow may split a need into pieces below the 500 minimum, which no
+      // shipment can send. Cover any such remainder from the nearest source
+      // that can still ship it, even if that trip is a little longer.
+      targets.forEach((target, targetIndex) => {
+        const nearestFirst = routes
+          .filter((route) => route.targetIndex === targetIndex)
+          .sort((left, right) => left.readySeconds - right.readySeconds || left.travelSeconds - right.travelSeconds);
+        for (const route of nearestFirst) {
+          if (!stillMissing(target)) break;
+          const donor = donors[route.donorIndex];
+          const allocation = buildCandidateResourceContributions(
+            target.remaining,
+            { available: donor.spare, tradeCapacity: donor.capacity },
+            target.space,
+          );
+          if (allocation.resourcesCovered) commit(target, route, allocation.contributions);
+        }
+      });
     }
 
-    return {
-      donors,
-      remaining: Object.fromEntries(Object.entries(remaining).filter(([, amount]) => amount > 0)),
-    };
+    for (const target of targets) {
+      const donorEntries = [...target.shipments.values()].flatMap(({ route, contributions }) => {
+        const amounts = Object.fromEntries(Object.entries(contributions).filter(([, amount]) => amount > 0));
+        const total = Object.values(amounts).reduce((sum, amount) => sum + amount, 0);
+        if (!total) return [];
+        const donorTown = donors[route.donorIndex].town;
+        const donorId = String(donorTown.id);
+        const reserved = reservations.get(donorId) || { total: 0, resources: {} };
+        reserved.total += total;
+        for (const [resource, amount] of Object.entries(amounts)) {
+          reserved.resources[resource] = (reserved.resources[resource] || 0) + amount;
+        }
+        reservations.set(donorId, reserved);
+        const canTrade = donorTown.tradeCapacity >= total && canPost;
+        return [{
+          ...donorTown,
+          contributions: amounts,
+          total,
+          distance: getResourceTownDistance(target.town, donorTown),
+          travelSeconds: route.travelSeconds,
+          canTrade,
+          tradeUnavailableReason: donorTown.tradeCapacity < total
+            ? 'Not enough merchants are available'
+            : !canPost ? 'Grepolis trade service is unavailable' : '',
+        }];
+      }).sort((left, right) => (
+        left.travelSeconds - right.travelSeconds || left.name.localeCompare(right.name)
+      ));
+      plans.set(String(target.town.id), {
+        donors: donorEntries,
+        remaining: Object.fromEntries(Object.entries(target.remaining).filter(([, amount]) => amount > 0)),
+      });
+    }
+    return plans;
+  }
+
+  function buildResourceDonorPlan(targetTown, allTowns, minimums, reservations = new Map()) {
+    return buildPartyTradePlans([targetTown], allTowns, minimums, reservations).get(String(targetTown.id));
   }
 
   function makeResourceTownLink(town, className) {
@@ -8441,7 +8767,7 @@
     if (!plan.donors.length) {
       const note = document.createElement('p');
       note.className = 'egeltools-resource-checker__donor-note';
-      note.textContent = `No town has spare stock for this celebration: each keeps what its own celebrations still need and at least ${getResourceCheckerDonorFloor().toLocaleString()} of every resource.`;
+      note.textContent = `No town has spare stock and at least ${RESOURCE_CHECKER.minimumDonorTradeCapacity.toLocaleString()} free merchant capacity for this celebration: each keeps what its own celebrations still need and at least ${getResourceCheckerDonorFloor().toLocaleString()} of every resource.`;
       donors.append(note);
       return donors;
     }
@@ -8457,9 +8783,14 @@
       }
       const distance = document.createElement('span');
       distance.className = 'egeltools-resource-checker__donor-distance';
-      distance.textContent = Number.isFinite(donor.distance)
+      const fields = Number.isFinite(donor.distance)
         ? `${donor.distance.toFixed(1)} fields`
         : 'distance unavailable';
+      // Travel time is what the plan minimizes; it is only exact once the
+      // world speed is known.
+      distance.textContent = getTradeWorldSpeed() !== null && Number.isFinite(donor.travelSeconds)
+        ? `${formatTownTradeDuration(donor.travelSeconds)} · ${fields}`
+        : fields;
       const tradeButton = document.createElement('button');
       tradeButton.type = 'button';
       tradeButton.className = 'egeltools-resource-checker__trade-button';
@@ -8841,7 +9172,7 @@
             <button type="submit">Apply</button>
           </div>
         </form>
-        <span title="Includes production, loyalty claims, and incoming trades. Prefers shorter routes, then complete coverage. Minimum ${RESOURCE_CHECKER.minimumTradeAmount} per resource. Source towns keep what their own celebrations still need, plus the floor set under Settings → Culture.">Snapshot · reopen or ↻ to update</span>
+        <span title="Includes production, loyalty claims, and incoming trades. Farm villages on the party town's island first (ratio above ${RESOURCE_CHECKER.minimumFarmTradeRatio}), then your other towns: the slowest shipment across all party towns arrives as early as possible, with as few trades as possible. Minimum ${RESOURCE_CHECKER.minimumTradeAmount} per resource. Source towns need ${RESOURCE_CHECKER.minimumDonorTradeCapacity.toLocaleString()} free merchant capacity and keep what their own celebrations still need, plus the floor set under Settings → Culture.">Snapshot · reopen or ↻ to update</span>
       </div>
       <div id="${RESOURCE_CHECKER.bodyId}" aria-live="polite">
         <p class="egeltools-resource-checker__state">Loading upcoming party trades…</p>
@@ -8943,19 +9274,22 @@
         reservations.set(String(town.id), reserved);
       }
     };
+    // Phase 1: each party town trades with the farm villages on its own
+    // island first. The villages are shared by all towns of the snapshot.
     let reservations = new Map();
     const farmPlans = new Map();
+    const usedFarmIds = new Set();
     for (const town of data.shortages) {
-      const trades = buildPartyFarmTrades(town, data.minimums, reservations);
+      const trades = buildPartyFarmTrades(town, data.minimums, reservations, usedFarmIds);
       farmPlans.set(String(town.id), trades);
       reserveFarmTrades(reservations, town, trades);
+      town.farmTradeReceived = getPartyFarmTradeNetReceived(trades);
       for (const trade of trades) {
         town.transferDeficits[trade.receive] = Math.max(0, town.transferDeficits[trade.receive] - trade.received);
       }
     }
-    let plans = new Map(data.shortages.map((town) => (
-      [String(town.id), buildResourceDonorPlan(town, data.towns, data.minimums, reservations)]
-    )));
+    // Phase 2: one joint plan of city shipments for every party town.
+    let plans = buildPartyTradePlans(data.shortages, data.towns, data.minimums, reservations);
     // Hide trades that do not shorten the wait enough, then rebuild the city
     // allocations so the hidden trades do not hold donor stock.
     const marginalTrades = new Map();
@@ -8976,9 +9310,13 @@
         if (marginalTrades.has(String(town.id))) farmPlans.set(String(town.id), []);
         else reserveFarmTrades(reservations, town, farmPlans.get(String(town.id)) || []);
       }
-      plans = new Map(data.shortages.map((town) => [String(town.id), marginalTrades.has(String(town.id))
-        ? { donors: [], remaining: {} }
-        : buildResourceDonorPlan(town, data.towns, data.minimums, reservations)]));
+      plans = buildPartyTradePlans(
+        data.shortages.filter((town) => !marginalTrades.has(String(town.id))),
+        data.towns,
+        data.minimums,
+        reservations,
+      );
+      for (const townId of marginalTrades.keys()) plans.set(townId, { donors: [], remaining: {} });
     }
     data.shortages.sort((left, right) => compareResourceTradeTargets(left, right, plans));
     const tradeCount = [...plans.values()].reduce((total, plan) => total + plan.donors.length, [...farmPlans.values()].flat().reduce((sum, trade) => sum + (trade.steps?.length || 1), 0));

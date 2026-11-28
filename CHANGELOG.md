@@ -2,6 +2,13 @@
 
 All published EgelTools releases are preserved at <https://files.miro23.uk/egeltools/releases/>.
 
+## 1.2.127 — 2026-11-28
+
+- Rebuild how **Party trades** plans resources. Each party town first trades with the farm villages on its own island, using every village whose ratio is above 0.8 (up from above 1) and only resources it can spare. Your other towns then cover the rest, planned for all party towns at once so the slowest shipment arrives as early as possible. A shipment that arrives before a running celebration ends counts as on time, so nearby towns are kept for towns that need resources now. Within that, the plan uses as few trades as possible.
+- **Party trades** farm village exchanges are now on by default (Captain required). Turn them off under **Settings → Culture → Party trades: farm villages**.
+- A town is only offered as a **Party trades** source while it has at least 2,500 free merchant capacity.
+- **Party trades** donor rows are listed by trade time and show the travel time next to the distance once the world speed is known.
+
 ## 1.2.126 — 2026-11-17
 
 - Add an **Upgrade all** button to the **FV levels** side window next to the farming-village claim window. One click starts every farming-village expansion the game allows across all your towns, using Grepolis's new mass-upgrade, and reports how many expansions started and how many battle points they cost. The button counts the unlocked farming villages below level 6 that are not already expanding, and stays off when there are none.
