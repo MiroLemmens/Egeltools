@@ -1912,7 +1912,7 @@
         display: inline-flex;
         gap: 2px;
         align-items: center;
-        min-width: 58px;
+        min-width: 62px;
         color: #49371f;
         font: bold 10px Arial, Helvetica, sans-serif;
         white-space: nowrap;
@@ -1951,18 +1951,28 @@
         vertical-align: middle;
       }
 
+      /* One shared column grid per town plan, so names, resources, times and
+         buttons line up across its trade rows and the Still missing row. */
       #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donors {
-        margin: 0 4px 3px;
+        display: grid;
+        grid-template-columns: minmax(70px, 1fr) auto auto auto;
+        column-gap: 10px;
+        margin: 0 4px 4px;
         overflow: hidden;
         border: 1px solid #8d6e3f;
         border-radius: 3px;
         background: rgba(255, 248, 218, .72);
       }
 
-      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor {
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donors > * {
+        grid-column: 1 / -1;
+      }
+
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor,
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__remaining {
         display: grid;
         grid-template-columns: minmax(70px, 1fr) auto auto auto;
-        grid-template-areas: 'source resources distance action';
+        grid-template-columns: subgrid;
         gap: 2px 10px;
         align-items: center;
         min-height: 28px;
@@ -1970,30 +1980,43 @@
         border-bottom: 1px solid rgba(92, 65, 29, .2);
       }
 
-      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor:last-child {
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor:hover {
+        background: rgba(255, 255, 255, .32);
+      }
+
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donors > :last-child {
         border-bottom: 0;
       }
 
       #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor-link {
-        grid-area: source;
+        grid-column: 1;
         font-size: 10px;
         line-height: 18px;
       }
 
-      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor-resources {
-        grid-area: resources;
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor-resources,
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__remaining-resources {
+        grid-column: 2;
         min-width: 0;
+        flex-wrap: nowrap;
+      }
+
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__resource-gap {
+        display: inline-block;
+        flex: 0 0 62px;
+        width: 62px;
       }
 
       #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor-distance {
-        grid-area: distance;
+        grid-column: 3;
         color: #6a5639;
         font-size: 9px;
         white-space: nowrap;
       }
 
       #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__trade-button {
-        grid-area: action;
+        grid-column: 4;
+        grid-row: 1;
         align-self: stretch;
         min-width: 52px;
         min-height: 26px;
@@ -2004,6 +2027,7 @@
         background: linear-gradient(#587d35, #35551f);
         font: bold 9px Arial, Helvetica, sans-serif;
         text-shadow: 0 1px #1b260f;
+        white-space: nowrap;
         cursor: pointer;
       }
 
@@ -2016,6 +2040,13 @@
         background: #c8c0ac;
         text-shadow: none;
         cursor: not-allowed;
+      }
+
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__trade-button[data-trade-status="Sent"]:disabled {
+        border-color: rgba(73, 99, 42, .55);
+        color: #3e5a22;
+        background: rgba(87, 125, 53, .18);
+        cursor: default;
       }
 
       #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor-note,
@@ -2035,13 +2066,16 @@
       }
 
       #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__remaining {
-        display: flex;
-        gap: 5px;
-        align-items: center;
-        padding: 3px 4px;
+        min-height: 24px;
         color: #8b2f24;
         background: rgba(155, 47, 36, .09);
         font-size: 9px;
+      }
+
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__remaining-label {
+        grid-column: 1;
+        font-weight: bold;
+        white-space: nowrap;
       }
 
       @media (max-width: 520px) {
@@ -2064,19 +2098,29 @@
           grid-template-areas: 'town time' 'deficits deficits';
         }
 
-        #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor {
+        #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donors {
           grid-template-columns: minmax(0, 1fr) auto;
-          grid-template-areas: 'source action' 'resources action';
+          column-gap: 6px;
+        }
+
+        #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor,
+        #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__remaining {
+          grid-template-columns: minmax(0, 1fr) auto;
           gap: 2px 6px;
+        }
+
+        #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor-resources,
+        #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__remaining-resources {
+          grid-column: 1;
         }
 
         #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor-distance {
           display: none;
         }
 
-        #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__remaining {
-          align-items: flex-start;
-          flex-direction: column;
+        #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__trade-button {
+          grid-column: 2;
+          grid-row: 1 / span 2;
         }
       }
 
@@ -8102,6 +8146,24 @@
     return link;
   }
 
+  // Resources keep a fixed slot (wood, stone, iron) so amounts line up from
+  // row to row; an empty slot stands in for a resource the row does not carry.
+  function makeResourceSlots(className, amounts) {
+    const slots = document.createElement('span');
+    slots.className = className;
+    for (const resource of RESOURCE_CHECKER.resources) {
+      if (amounts[resource] > 0) {
+        slots.append(makeResourceAmount(resource, amounts[resource]));
+        continue;
+      }
+      const gap = document.createElement('span');
+      gap.className = 'egeltools-resource-checker__resource-gap';
+      gap.setAttribute('aria-hidden', 'true');
+      slots.append(gap);
+    }
+    return slots;
+  }
+
   function makePartyTradeRows(receiver, plan) {
     const donors = document.createElement('div');
     donors.className = 'egeltools-resource-checker__donors';
@@ -8121,11 +8183,7 @@
       row.dataset.tradeKind = trade.kind;
       if (trade.late) row.dataset.tradeLate = 'true';
       const link = makeResourceTownLink(trade.donor, 'egeltools-resource-checker__donor-link');
-      const amounts = document.createElement('span');
-      amounts.className = 'egeltools-resource-checker__donor-resources';
-      for (const [resource, amount] of Object.entries(trade.amounts)) {
-        amounts.append(makeResourceAmount(resource, amount));
-      }
+      const amounts = makeResourceSlots('egeltools-resource-checker__donor-resources', trade.amounts);
       const distance = document.createElement('span');
       distance.className = 'egeltools-resource-checker__donor-distance';
       const fieldsDistance = getResourceTownDistance(trade.donor, receiver.town);
@@ -8167,13 +8225,9 @@
         ? 'Your towns cannot complete this party right now. These trades bring it closer; the rest has to come from production.'
         : 'Your towns cannot spare this right now.';
       const label = document.createElement('span');
+      label.className = 'egeltools-resource-checker__remaining-label';
       label.textContent = 'Still missing:';
-      const amounts = document.createElement('span');
-      amounts.className = 'egeltools-resource-checker__remaining-resources';
-      for (const [resource, amount] of Object.entries(receiver.missing)) {
-        amounts.append(makeResourceAmount(resource, amount));
-      }
-      remaining.append(label, amounts);
+      remaining.append(label, makeResourceSlots('egeltools-resource-checker__remaining-resources', receiver.missing));
       donors.append(remaining);
     }
     return donors;

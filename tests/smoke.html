@@ -1375,6 +1375,18 @@
             && resourcePanel.querySelector('[data-resource-shortage-town="101"] [data-trade-donor-id="103"]'),
           'A town without a party should come first and need the full cost now, without counting its production',
         );
+        // Every trade row keeps a wood, stone and iron slot, so amounts sit in
+        // the same column of their town's plan even when a row carries a
+        // single resource.
+        const thebesSlots = [...(thebesPartyRow.querySelector('.egeltools-resource-checker__donor-resources')?.children || [])];
+        console.assert(
+          thebesSlots.length === 3
+            && thebesSlots[0].classList.contains('egeltools-resource-checker__resource-gap')
+            && thebesSlots[1].title === 'Stone: 1,000'
+            && thebesSlots[2].classList.contains('egeltools-resource-checker__resource-gap')
+            && Math.abs(thebesSlots[1].getBoundingClientRect().width - thebesSlots[0].getBoundingClientRect().width) < 1,
+          'Trade rows should keep resources in fixed wood, stone and iron slots',
+        );
 
         window.__celebrations.activeParty.attributes.end_at = Math.floor(Date.now() / 1000) + 8 * 3600 + 90;
         window.__towns[103].setAvailableTradeCapacity(0);
