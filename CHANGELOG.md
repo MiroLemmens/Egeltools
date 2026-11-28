@@ -2,6 +2,12 @@
 
 All published EgelTools releases are preserved at <https://files.miro23.uk/egeltools/releases/>.
 
+## 1.2.128 — 2026-11-28
+
+- Redesign the farm village trades in **Party trades**. Each one is now a tidy row with the village's name, what you give and get back (with resource icons and readable amounts) and its trade ratio, instead of a raw line of text. Farm villages open each town's plan under their own heading, followed by your **Towns** and anything **Still missing**, with amounts lined up in columns.
+- Two-step farm village chains show both exchanges on two lines with one **Trade** button.
+- **Party trades** buttons now give short, clear states (**Sent**, **Failed**, **Changed**, **Check trades**). After a farm village trade, that town's other trades say **Reload first** instead of a misleading **Waiting…** or **Changed**.
+
 ## 1.2.127 — 2026-11-28
 
 - Rebuild how **Party trades** plans resources. Each party town first trades with the farm villages on its own island, using every village whose ratio is above 0.8 (up from above 1) and only resources it can spare. Your other towns then cover the rest, planned for all party towns at once so the slowest shipment arrives as early as possible. A shipment that arrives before a running celebration ends counts as on time, so nearby towns are kept for towns that need resources now. Within that, the plan uses as few trades as possible.

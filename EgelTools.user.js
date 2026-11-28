@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         EgelTools
-// @version      1.2.127
+// @version      1.2.128
 // @updateURL    https://files.miro23.uk/egeltools/EgelTools.user.js?channel=stable
 // @downloadURL  https://files.miro23.uk/egeltools/EgelTools.user.js?channel=stable
 // @description  A Grepolis toolkit. Privacy: optional external audio, images, YouTube embeds, and the optional Google Drive sync contact their providers and disclose your IP address and standard request headers.
@@ -19,7 +19,7 @@
 
   const APP = Object.freeze({
     name: 'EgelTools',
-    version: '1.2.127',
+    version: '1.2.128',
     launcherId: 'egeltools-launcher',
     toolDockId: 'egeltools-tool-dock',
     toolDockActionsId: 'egeltools-tool-dock-actions',
@@ -1904,7 +1904,7 @@
         display: inline-flex;
         gap: 2px;
         align-items: center;
-        min-width: 58px;
+        min-width: 62px;
         color: #49371f;
         font: bold 10px Arial, Helvetica, sans-serif;
         white-space: nowrap;
@@ -1943,18 +1943,29 @@
         vertical-align: middle;
       }
 
+      /* One shared column grid per town plan, so names, resources, times and
+         buttons line up across farm village and town rows. */
       #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donors {
-        margin: 0 4px 3px;
+        display: grid;
+        grid-template-columns: minmax(70px, 1fr) auto auto auto;
+        column-gap: 10px;
+        margin: 0 4px 4px;
         overflow: hidden;
         border: 1px solid #8d6e3f;
         border-radius: 3px;
         background: rgba(255, 248, 218, .72);
       }
 
-      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor {
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donors > * {
+        grid-column: 1 / -1;
+      }
+
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor,
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__farm-trade,
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__remaining {
         display: grid;
         grid-template-columns: minmax(70px, 1fr) auto auto auto;
-        grid-template-areas: 'source resources distance action';
+        grid-template-columns: subgrid;
         gap: 2px 10px;
         align-items: center;
         min-height: 28px;
@@ -1962,30 +1973,119 @@
         border-bottom: 1px solid rgba(92, 65, 29, .2);
       }
 
-      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor:last-child {
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor:hover,
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__farm-trade:hover {
+        background: rgba(255, 255, 255, .32);
+      }
+
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donors > :last-child {
         border-bottom: 0;
       }
 
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__source-caption {
+        display: flex;
+        gap: 6px;
+        align-items: baseline;
+        min-width: 0;
+        padding: 2px 6px;
+        border-bottom: 1px solid rgba(92, 65, 29, .2);
+        color: #6a5639;
+        background: rgba(141, 110, 63, .14);
+        font-size: 9px;
+        line-height: 13px;
+        white-space: nowrap;
+      }
+
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__source-caption strong {
+        color: #4c351c;
+        font-size: 9px;
+        letter-spacing: .4px;
+        text-transform: uppercase;
+      }
+
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__source-caption span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
       #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor-link {
-        grid-area: source;
+        grid-column: 1;
         font-size: 10px;
         line-height: 18px;
       }
 
-      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor-resources {
-        grid-area: resources;
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor-resources,
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__remaining-resources {
+        grid-column: 2;
         min-width: 0;
+        flex-wrap: nowrap;
+      }
+
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__resource-gap {
+        display: inline-block;
+        flex: 0 0 62px;
+        width: 62px;
       }
 
       #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor-distance {
-        grid-area: distance;
+        grid-column: 3;
         color: #6a5639;
         font-size: 9px;
         white-space: nowrap;
       }
 
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__farm-name {
+        grid-column: 1;
+        min-width: 0;
+        overflow: hidden;
+        color: #3d2a12;
+        font: bold 10px/18px Arial, Helvetica, sans-serif;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__farm-name small {
+        color: #7a6443;
+        font-size: 9px;
+        font-weight: normal;
+      }
+
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__farm-exchange {
+        grid-column: 2;
+        display: flex;
+        gap: 3px;
+        align-items: center;
+        min-width: 0;
+      }
+
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__farm-arrow {
+        flex: 0 0 auto;
+        padding: 0 3px;
+        color: #8d6e3f;
+        font: bold 12px/1 Arial, Helvetica, sans-serif;
+      }
+
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__farm-ratio {
+        grid-column: 3;
+        justify-self: start;
+        padding: 0 5px;
+        border: 1px solid rgba(73, 99, 42, .4);
+        border-radius: 8px;
+        color: #3e5a22;
+        background: rgba(87, 125, 53, .14);
+        font: bold 9px/14px Arial, Helvetica, sans-serif;
+        white-space: nowrap;
+      }
+
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__farm-ratio[data-farm-ratio="loss"] {
+        border-color: rgba(122, 74, 20, .4);
+        color: #7a4a14;
+        background: rgba(176, 124, 46, .14);
+      }
+
       #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__trade-button {
-        grid-area: action;
+        grid-column: 4;
+        grid-row: 1;
         align-self: stretch;
         min-width: 52px;
         min-height: 26px;
@@ -1996,7 +2096,12 @@
         background: linear-gradient(#587d35, #35551f);
         font: bold 9px Arial, Helvetica, sans-serif;
         text-shadow: 0 1px #1b260f;
+        white-space: nowrap;
         cursor: pointer;
+      }
+
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__farm-trade[data-farm-trade-steps="2"] .egeltools-resource-checker__trade-button {
+        grid-row: 1 / span 2;
       }
 
       #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__trade-button:hover:not(:disabled) {
@@ -2008,6 +2113,19 @@
         background: #c8c0ac;
         text-shadow: none;
         cursor: not-allowed;
+      }
+
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__trade-button[data-trade-status="Sent"]:disabled {
+        border-color: rgba(73, 99, 42, .55);
+        color: #3e5a22;
+        background: rgba(87, 125, 53, .18);
+        cursor: default;
+      }
+
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__trade-button:is([data-trade-status="Failed"], [data-trade-status="Step 2 failed"], [data-trade-status="Changed"]):disabled {
+        border-color: rgba(111, 39, 31, .5);
+        color: #8b2f24;
+        background: rgba(155, 47, 36, .1);
       }
 
       #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor-note,
@@ -2027,13 +2145,16 @@
       }
 
       #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__remaining {
-        display: flex;
-        gap: 5px;
-        align-items: center;
-        padding: 3px 4px;
+        min-height: 24px;
         color: #8b2f24;
         background: rgba(155, 47, 36, .09);
         font-size: 9px;
+      }
+
+      #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__remaining-label {
+        grid-column: 1;
+        font-weight: bold;
+        white-space: nowrap;
       }
 
       @media (max-width: 520px) {
@@ -2056,19 +2177,36 @@
           grid-template-areas: 'town time' 'deficits deficits';
         }
 
-        #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor {
+        #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donors {
           grid-template-columns: minmax(0, 1fr) auto;
-          grid-template-areas: 'source action' 'resources action';
+          column-gap: 6px;
+        }
+
+        #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor,
+        #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__farm-trade,
+        #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__remaining {
+          grid-template-columns: minmax(0, 1fr) auto;
           gap: 2px 6px;
         }
 
-        #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor-distance {
+        #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor-resources,
+        #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__remaining-resources,
+        #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__farm-exchange {
+          grid-column: 1;
+        }
+
+        #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__donor-distance,
+        #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__farm-ratio {
           display: none;
         }
 
-        #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__remaining {
-          align-items: flex-start;
-          flex-direction: column;
+        #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__trade-button {
+          grid-column: 2;
+          grid-row: 1 / span 2;
+        }
+
+        #${RESOURCE_CHECKER.panelId} .egeltools-resource-checker__farm-trade[data-farm-trade-steps="2"] .egeltools-resource-checker__trade-button {
+          grid-row: 1 / span 4;
         }
       }
 
@@ -8056,6 +8194,9 @@
   }
 
   const partyFarmTradesPending = new Set();
+  // Towns whose farm village trade went through. They stay in
+  // partyFarmTradesPending until the game reloads, and their buttons say so.
+  const partyFarmTradesSentTownIds = new Set();
 
   // Farm villages are a party town's first source: they sit on its own island
   // and answer within minutes. Every owned village with a ratio above the
@@ -8090,7 +8231,8 @@
       const relationId = getFirstMethodValue(relation, ['getId'], ['id']);
       if (!(ratio > minimumRatio) || relationId == null || give === receive
         || !RESOURCE_CHECKER.resources.includes(give) || !RESOURCE_CHECKER.resources.includes(receive)) continue;
-      routes.push({ farmId, relationId, give, receive, ratio });
+      const name = getFirstMethodValue(farm, ['getName'], ['name']);
+      routes.push({ farmId, relationId, give, receive, ratio, name: name == null ? '' : String(name) });
     }
     routes.sort((a, b) => b.ratio - a.ratio);
     const storage = getTownStorageCapacity(town.model);
@@ -8203,66 +8345,149 @@
     ));
   }
 
+  // Farm village trades open a town's trade plan: the villages sit on its own
+  // island and answer within minutes, before any city shipment arrives.
   function makePartyFarmTradeList(town, trades) {
-    const list = document.createElement('div');
-    for (const trade of trades) {
-      const row = document.createElement('div');
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'egeltools-resource-checker__trade-button';
-      const steps = trade.steps || [trade];
-      button.textContent = trade.steps ? 'Trade chain with FVs' : 'Trade with FV';
-      row.append(trade.steps
-        ? `FV ${steps[0].farmId} → FV ${steps[1].farmId}: ${steps.map((step) => `${step.amount} ${step.give} → ${step.received} ${step.receive}`).join(', then ')} (ratios ${steps.map((step) => step.ratio).join(' · ')}) `
-        : `FV ${trade.farmId}: ${trade.amount} ${trade.give} → ${trade.received} ${trade.receive} (ratio ${trade.ratio}) `, button);
-      button.addEventListener('click', () => {
-        const data = getResourceCheckerData();
-        const current = data?.shortages.find(entry => String(entry.id) === String(town.id));
-        const fresh = current && buildPartyFarmTrades(current, data.minimums).find(entry => (
-          Boolean(entry.steps) === Boolean(trade.steps) && (entry.steps || [entry])[0].farmId === steps[0].farmId
-        ));
-        if (!fresh || !isSamePartyFarmTrade(trade, fresh)) {
-          button.disabled = true;
-          button.textContent = 'Changed — refresh';
-          return;
-        }
-        const release = () => {
-          partyFarmTradesPending.delete(String(town.id));
-          for (const step of steps) partyFarmTradesPending.delete(`fv:${step.farmId}`);
-        };
-        partyFarmTradesPending.add(String(town.id));
-        for (const step of steps) partyFarmTradesPending.add(`fv:${step.farmId}`);
-        button.disabled = true;
-        button.textContent = 'Sending…';
-        const timeout = window.setTimeout(() => { button.textContent = 'Unconfirmed — check outgoing trades'; }, 30000);
-        const done = (label) => { window.clearTimeout(timeout); button.textContent = label; };
-        // A chain sends its second step only after the first one is confirmed.
-        const sendStep = (index) => {
-          const step = steps[index];
-          try {
-            const sent = postIslandUtilityAction('trade', town.id, step.farmId, step.relationId,
-              { amount: step.amount }, () => {
-                if (index + 1 < steps.length) {
-                  sendStep(index + 1);
-                  return;
-                }
-                // Keep this town blocked until reload: the callback can precede model synchronization.
-                done('Sent — reload to plan more FV trades');
-              }, () => {
-                if (index === 0) release();
-                done(index === 0 ? 'Failed — refresh' : 'Second step failed — refresh');
-              });
-            if (!sent) {
-              if (index === 0) release();
-              done(index === 0 ? 'Unavailable' : 'Second step unavailable — refresh');
-            }
-          } catch (error) { done('Unconfirmed — check outgoing trades'); }
-        };
-        sendStep(0);
-      });
-      list.append(row);
+    if (!trades.length) return [];
+    const caption = makePartyTradeSourceCaption('Farm villages',
+      `own island · arrive in about ${formatPartyLockTime(getFarmingVillageTradeDurationSeconds())}`);
+    caption.title = `Your farm villages on ${town.name}'s island with a trade ratio above ${RESOURCE_CHECKER.minimumFarmTradeRatio}. They only take stock above this town's own celebration reserve and the floor.`;
+    return [caption, ...trades.map((trade) => makePartyFarmTradeRow(town, trade))];
+  }
+
+  // A small heading inside a town's trade plan; it separates farm villages
+  // from towns when both appear.
+  function makePartyTradeSourceCaption(label, detail = '') {
+    const caption = document.createElement('div');
+    caption.className = 'egeltools-resource-checker__source-caption';
+    const strong = document.createElement('strong');
+    strong.textContent = label;
+    caption.append(strong);
+    if (detail) {
+      const small = document.createElement('span');
+      small.textContent = detail;
+      caption.append(small);
     }
-    return list;
+    return caption;
+  }
+
+  function getPartyFarmVillageName(step) {
+    return step.name || `Farm village ${step.farmId}`;
+  }
+
+  function describePartyFarmTradeStep(step) {
+    const resourceName = (resource) => (RESOURCE_NAMES[resource] || resource).toLowerCase();
+    return `${step.amount.toLocaleString()} ${resourceName(step.give)} to ${getPartyFarmVillageName(step)} for ${step.received.toLocaleString()} ${resourceName(step.receive)}`;
+  }
+
+  function makePartyFarmTradeRow(town, trade) {
+    const steps = trade.steps || [trade];
+    const row = document.createElement('div');
+    row.className = 'egeltools-resource-checker__farm-trade';
+    row.dataset.farmTradeSteps = String(steps.length);
+    steps.forEach((step, index) => {
+      const villageName = getPartyFarmVillageName(step);
+      const name = document.createElement('span');
+      name.className = 'egeltools-resource-checker__farm-name';
+      name.title = villageName;
+      if (index) {
+        const then = document.createElement('small');
+        then.textContent = 'then ';
+        name.append(then);
+      }
+      name.append(villageName);
+      const exchange = document.createElement('span');
+      exchange.className = 'egeltools-resource-checker__farm-exchange';
+      const arrow = document.createElement('span');
+      arrow.className = 'egeltools-resource-checker__farm-arrow';
+      arrow.setAttribute('aria-hidden', 'true');
+      arrow.textContent = '→';
+      exchange.append(makeResourceAmount(step.give, step.amount), arrow,
+        makeResourceAmount(step.receive, step.received));
+      const ratio = document.createElement('span');
+      ratio.className = 'egeltools-resource-checker__farm-ratio';
+      ratio.dataset.farmRatio = step.ratio >= 1 ? 'gain' : 'loss';
+      ratio.textContent = `×${Number(step.ratio).toLocaleString(undefined, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}`;
+      ratio.title = `Trade ratio ${step.ratio}: ${villageName} returns ${step.ratio} for every resource given`;
+      row.append(name, exchange, ratio);
+    });
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'egeltools-resource-checker__trade-button';
+    const description = steps.length > 1
+      ? `Give ${describePartyFarmTradeStep(steps[0])}, then ${describePartyFarmTradeStep(steps[1])}. The second exchange starts once the first is confirmed.`
+      : `Give ${describePartyFarmTradeStep(steps[0])}`;
+    const setStatus = (label, title, disabled = true) => {
+      button.disabled = disabled;
+      if (label === 'Trade') delete button.dataset.tradeStatus;
+      else button.dataset.tradeStatus = label;
+      button.textContent = label;
+      button.title = title;
+      button.setAttribute('aria-label', title);
+    };
+    setStatus('Trade', description, false);
+    button.addEventListener('click', () => {
+      if (partyFarmTradesSentTownIds.has(String(town.id))) {
+        setStatus('Reload first', `A farm village trade for ${town.name} was just sent. Reload the game before the next one, so the plan sees ${town.name}'s new stock.`);
+        return;
+      }
+      const data = getResourceCheckerData();
+      const current = data?.shortages.find(entry => String(entry.id) === String(town.id));
+      const fresh = current && buildPartyFarmTrades(current, data.minimums).find(entry => (
+        Boolean(entry.steps) === Boolean(trade.steps) && (entry.steps || [entry])[0].farmId === steps[0].farmId
+      ));
+      if (!fresh || !isSamePartyFarmTrade(trade, fresh)) {
+        setStatus('Changed', 'This farm village offer or the town\'s stock changed since the snapshot. Press ↻ to plan again.');
+        return;
+      }
+      const release = () => {
+        partyFarmTradesPending.delete(String(town.id));
+        for (const step of steps) partyFarmTradesPending.delete(`fv:${step.farmId}`);
+      };
+      partyFarmTradesPending.add(String(town.id));
+      for (const step of steps) partyFarmTradesPending.add(`fv:${step.farmId}`);
+      setStatus('Sending…', `Sending: ${description}`);
+      const timeout = window.setTimeout(() => {
+        setStatus('Check trades', 'No confirmation yet. Check your outgoing trades before trading again.');
+      }, 30000);
+      const finish = (label, title) => {
+        window.clearTimeout(timeout);
+        setStatus(label, title);
+      };
+      const failed = (index, reason) => {
+        if (index === 0) release();
+        else partyFarmTradesSentTownIds.add(String(town.id));
+        finish(index === 0 ? 'Failed' : 'Step 2 failed', `${index === 0 ? ''
+          : 'The first exchange went through, the second did not. '}${reason} Press ↻ to plan again.`);
+      };
+      // A chain sends its second step only after the first one is confirmed.
+      const sendStep = (index) => {
+        const step = steps[index];
+        try {
+          const sent = postIslandUtilityAction('trade', town.id, step.farmId, step.relationId,
+            { amount: step.amount }, () => {
+              if (index + 1 < steps.length) {
+                setStatus('Step 2…', 'The first exchange is confirmed; sending the second.');
+                sendStep(index + 1);
+                return;
+              }
+              // Keep this town blocked until reload: the callback can precede model synchronization.
+              partyFarmTradesSentTownIds.add(String(town.id));
+              finish('Sent', `Sent. Reload the game to plan more trades for ${town.name}.`);
+            }, () => failed(index, `${getPartyFarmVillageName(step)} refused the trade.`));
+          if (!sent) failed(index, 'Farm village trades are unavailable right now.');
+        } catch (error) {
+          finish('Check trades', 'No confirmation. Check your outgoing trades before trading again.');
+        }
+      };
+      sendStep(0);
+    });
+    row.append(button);
+    return row;
   }
 
   function getResourceOrderings(resources) {
@@ -8758,29 +8983,52 @@
     return link;
   }
 
-  function makeResourceDonorList(targetTown, data, existingPlan = null) {
+  // Resources keep a fixed slot (wood, stone, iron) so amounts line up from
+  // row to row; an empty slot stands in for a resource the row does not carry.
+  function makeResourceSlots(className, amounts) {
+    const slots = document.createElement('span');
+    slots.className = className;
+    for (const resource of RESOURCE_CHECKER.resources) {
+      if (amounts[resource] > 0) {
+        slots.append(makeResourceAmount(resource, amounts[resource]));
+        continue;
+      }
+      const gap = document.createElement('span');
+      gap.className = 'egeltools-resource-checker__resource-gap';
+      gap.setAttribute('aria-hidden', 'true');
+      slots.append(gap);
+    }
+    return slots;
+  }
+
+  // One box per party town: farm village trades first, then city shipments,
+  // then whatever neither covers.
+  function makeResourceDonorList(targetTown, data, existingPlan = null, farmTrades = []) {
     const plan = existingPlan || buildResourceDonorPlan(targetTown, data.towns, data.minimums);
     const donors = document.createElement('div');
     donors.className = 'egeltools-resource-checker__donors';
     donors.dataset.donorsForTown = String(targetTown.id);
+    const farmRows = makePartyFarmTradeList(targetTown, farmTrades);
+    donors.append(...farmRows);
+    const hasRemaining = Object.keys(plan.remaining).length > 0;
 
     if (!plan.donors.length) {
+      // Farm villages can cover the whole shortfall on their own.
+      if (farmRows.length && !hasRemaining) return donors;
       const note = document.createElement('p');
       note.className = 'egeltools-resource-checker__donor-note';
       note.textContent = `No town has spare stock and at least ${RESOURCE_CHECKER.minimumDonorTradeCapacity.toLocaleString()} free merchant capacity for this celebration: each keeps what its own celebrations still need and at least ${getResourceCheckerDonorFloor().toLocaleString()} of every resource.`;
       donors.append(note);
+      if (farmRows.length) donors.append(makeResourceRemainingRow(plan.remaining));
       return donors;
     }
 
+    if (farmRows.length) donors.append(makePartyTradeSourceCaption('Towns', 'soonest arrival first'));
     for (const donor of plan.donors) {
       const row = document.createElement('div');
       row.className = 'egeltools-resource-checker__donor';
       const link = makeResourceTownLink(donor, 'egeltools-resource-checker__donor-link');
-      const amounts = document.createElement('span');
-      amounts.className = 'egeltools-resource-checker__donor-resources';
-      for (const [resource, amount] of Object.entries(donor.contributions)) {
-        amounts.append(makeResourceAmount(resource, amount));
-      }
+      const amounts = makeResourceSlots('egeltools-resource-checker__donor-resources', donor.contributions);
       const distance = document.createElement('span');
       distance.className = 'egeltools-resource-checker__donor-distance';
       const fields = Number.isFinite(donor.distance)
@@ -8813,20 +9061,19 @@
       donors.append(row);
     }
 
-    if (Object.keys(plan.remaining).length) {
-      const remaining = document.createElement('div');
-      remaining.className = 'egeltools-resource-checker__remaining';
-      const label = document.createElement('span');
-      label.textContent = 'Still missing:';
-      const amounts = document.createElement('span');
-      amounts.className = 'egeltools-resource-checker__remaining-resources';
-      for (const [resource, amount] of Object.entries(plan.remaining)) {
-        amounts.append(makeResourceAmount(resource, amount));
-      }
-      remaining.append(label, amounts);
-      donors.append(remaining);
-    }
+    if (hasRemaining) donors.append(makeResourceRemainingRow(plan.remaining));
     return donors;
+  }
+
+  function makeResourceRemainingRow(remainingAmounts) {
+    const remaining = document.createElement('div');
+    remaining.className = 'egeltools-resource-checker__remaining';
+    remaining.title = 'Neither farm villages nor your towns can cover this yet; production and loyalty claims keep filling it.';
+    const label = document.createElement('span');
+    label.className = 'egeltools-resource-checker__remaining-label';
+    label.textContent = 'Still missing:';
+    remaining.append(label, makeResourceSlots('egeltools-resource-checker__remaining-resources', remainingAmounts));
+    return remaining;
   }
 
   function reconcileResourceTradeConfirmations() {
@@ -8864,11 +9111,15 @@
         || [...resourceTradesInFlight].some((key) => (
           key.endsWith(`:${donorId}`) || key.startsWith(`${targetId}:`)
         ));
+      const farmTradeSent = partyFarmTradesSentTownIds.has(String(donorId))
+        || partyFarmTradesSentTownIds.has(String(targetId));
       if (busy) {
         button.dataset.tradeWaiting = 'true';
         button.disabled = true;
-        button.textContent = 'Waiting…';
-        button.title = 'Waiting for the previous trade to synchronize; this button will unlock automatically.';
+        button.textContent = farmTradeSent ? 'Reload first' : 'Waiting…';
+        button.title = farmTradeSent
+          ? 'A farm village trade for this town was sent. Its town trades unlock once the game reloads, so the plan sees its new stock.'
+          : 'Waiting for the previous trade to synchronize; this button will unlock automatically.';
         button.setAttribute('aria-label', button.title);
       } else if (button.dataset.tradeWaiting) {
         delete button.dataset.tradeWaiting;
@@ -9377,8 +9628,8 @@
         note.title = 'Trades are only suggested when they make the town ready by the end of its celebration, or cut the wait after that end by at least this share.';
         townSection.append(note);
       } else {
-        townSection.append(makePartyFarmTradeList(town, farmPlans.get(String(town.id)) || []));
-        townSection.append(makeResourceDonorList(town, data, plans.get(String(town.id))));
+        townSection.append(makeResourceDonorList(town, data, plans.get(String(town.id)),
+          farmPlans.get(String(town.id)) || []));
       }
       body.append(townSection);
     }
