@@ -1173,33 +1173,36 @@
             && localStorage.getItem('egeltools_trade_locks_zz1_999')?.includes('"102"'),
           'A trade lock should persist and remove its town from the sorted distance rows',
         );
+        // Party trades: Athens's city party ends in an hour and it is short of
+        // every resource. Sparta cannot hold a party (storage below 18,000), so
+        // it keeps nothing back; Thèbes has no party and its cost covered.
+        const athensPartyStock = window.__towns[101].resources();
+        const originalAthensPartyStock = { ...athensPartyStock };
+        Object.assign(athensPartyStock, { wood: 10000, stone: 12000, iron: 9000 });
+        window.__celebrations.activeParty.attributes.end_at = Math.floor(Date.now() / 1000) + 3618;
+        // With Sparta's merchants busy, only the trade-locked Thèbes could still help.
+        window.__towns[103].setAvailableTradeCapacity(0);
+        window.__towns[102].setAvailableTradeCapacity(20000);
         const lockedResourceButton = document.getElementById('egeltools-resource-checker-button');
         const lockedResourcePanel = document.getElementById('egeltools-resource-checker');
         lockedResourceButton.click();
-        console.assert(
-          lockedResourcePanel.querySelector(
-            '[data-resource-shortage-town="101"] .egeltools-resource-checker__party-time',
-          )?.textContent.startsWith('No theater running · Party in '),
-          'By default, Party trades should plan an idle theater beside the running city party',
-        );
-        // The remaining Party trades checks cover the city-party plan on its own.
-        const excludeTheatersSetting = document.getElementById('egeltools-party-trades-exclude-theaters');
-        excludeTheatersSetting.click();
-        console.assert(
-          localStorage.getItem('egeltools_party_trades_exclude_theaters') === 'on',
-          'The Exclude theaters setting should persist',
-        );
-        console.assert(
-          document.getElementById('egeltools-party-trades-donor-floor')?.value === '5000',
-          'Settings should offer the Party trades floor with its 5,000 default',
-        );
         const lockedSourceTarget = lockedResourcePanel.querySelector('[data-resource-shortage-town="101"]');
         console.assert(
-          lockedSourceTarget.querySelector('[data-donors-for-town="101"]').textContent.includes('Sparta')
-            && !lockedSourceTarget.querySelector('[data-donors-for-town="101"]').textContent.includes('Thèbes'),
-          'All recommendations should be visible immediately and exclude trade-locked source towns',
+          lockedSourceTarget?.querySelector('.egeltools-resource-checker__party-time')
+            ?.textContent.startsWith('Party ends in ')
+            && lockedSourceTarget.dataset.partyStatus === 'blocked'
+            && !lockedResourcePanel.querySelector('[data-trade-donor-id]'),
+          'Party trades should plan the ending party but never take from a trade-locked town',
         );
         lockedResourcePanel.querySelector('#egeltools-resource-checker-close').click();
+        window.__towns[103].setAvailableTradeCapacity(20000);
+        window.__towns[102].setAvailableTradeCapacity(500);
+        console.assert(
+          !document.getElementById('egeltools-party-trades-exclude-theaters')
+            && !document.getElementById('egeltools-party-trades-donor-floor')
+            && !document.getElementById('egeltools-party-farm-trades'),
+          'Settings should no longer offer the old Party trades theater, floor and farm village options',
+        );
 
         const thebesTradeLockResources = window.__towns[102].resources();
         thebesTradeLockResources.wood = 18250;
@@ -1245,17 +1248,24 @@
 
         const resourceButton = document.getElementById('egeltools-resource-checker-button');
         const resourcePanel = document.getElementById('egeltools-resource-checker');
+        const refreshPartyTrades = () => resourcePanel.querySelector('#egeltools-resource-checker-refresh').click();
+        const readPartyAmount = (element) => Number(element?.title.split(':')[1].replaceAll(',', '').trim());
+        const athensDeficit = (resource) => readPartyAmount(resourcePanel.querySelector(
+          `[data-resource-shortage-town="101"] .egeltools-resource-checker__deficits [title^="${resource}:"]`,
+        ));
         console.assert(resourceButton && resourcePanel, 'The compact resource checker should mount');
+        window.__celebrations.activeParty.attributes.end_at = Math.floor(Date.now() / 1000) + 3618;
         resourceButton.click();
         const resourceRows = resourcePanel.querySelectorAll('[data-resource-shortage-town]');
         console.assert(!resourcePanel.hidden, 'The resource checker should open');
-        console.assert(resourceRows.length === 1, `Expected one shortage town, found ${resourceRows.length}`);
+        console.assert(resourceRows.length === 1, `Expected one party town, found ${resourceRows.length}`);
         console.assert(
           resourceRows[0].dataset.resourceShortageTown === '101'
+            && resourceRows[0].dataset.partyRole === 'ending'
             && resourceRows[0].textContent.includes('Athens')
             && resourceRows[0].querySelector('.egeltools-resource-checker__party-time')
-              .textContent.startsWith('Party in '),
-          'An underfunded town whose city party ends within 90 minutes should be listed with its urgency',
+              .textContent.startsWith('Party ends in '),
+          'A city party ending within a third of the party length should be planned with its end time',
         );
         console.assert(
           resourceRows[0].querySelector('.egeltools-resource-checker__icon-frame > .resources_small.wood')
@@ -1263,167 +1273,159 @@
             && resourceRows[0].querySelector('.egeltools-resource-checker__icon-frame > .resources_small.iron'),
           'Native Grepolis resource sprites should sit inside uncropped icon frames',
         );
+        // Three shipments plus 2,000 wood that lands after the party ends are
+        // on their way; all of them count.
+        const athensInbound = Object.fromEntries(['wood', 'stone', 'iron'].map((resource) => [
+          resource,
+          [550919, 550922, 550924, 550925].reduce((sum, id) => sum + window.__trades[id].attributes[resource], 0),
+        ]));
+        const athensTransit = resourceRows[0].querySelector('.egeltools-resource-checker__incoming--transit');
         console.assert(
-          resourceRows[0].querySelector('.egeltools-resource-checker__incoming')
-            .textContent.includes('Already in transit:')
-            && resourceRows[0].querySelector('.egeltools-resource-checker__incoming')
-              .textContent.includes('2,800')
-            && !resourceRows[0].querySelector('.egeltools-resource-checker__incoming')
-              .textContent.includes('3,500')
-            && !resourcePanel.querySelector('#egeltools-resource-checker-apply')
+          athensTransit?.textContent.includes('Already in transit:')
+            && athensInbound.wood === 3500
+            && athensTransit.querySelector(`[title="Wood: ${athensInbound.wood.toLocaleString()}"]`)
+            && athensTransit.querySelector(`[title="Stone: ${athensInbound.stone.toLocaleString()}"]`)
+            && athensTransit.querySelector(`[title="Iron: ${athensInbound.iron.toLocaleString()}"]`)
+            && !resourcePanel.querySelector('#egeltools-resource-checker-window')
             && !resourcePanel.querySelector('[data-resource-sort]'),
-          'Inbound trades arriving before the party should be counted while later shipments and old controls are excluded',
+          'Every shipment on its way should be counted, and the old time-window control should be gone',
+        );
+        // An hour of 100 per hour plus four 13-minute claims: the unlocked farm
+        // villages 301 and 304 on Athens's island, shared with Sparta.
+        const athensForecast = readPartyAmount(resourceRows[0].querySelector(
+          '.egeltools-resource-checker__forecast [title^="Wood:"]',
+        ));
+        const athensFarmClaim = [301, 304].reduce((sum, id) => (
+          sum + [0, 28, 34, 40, 45, 51, 57][window.__farmTownRelations[id].attributes.expansion_stage]
+        ), 0) / 2;
+        const expectedAthensForecast = Math.floor(100 * 3618 / 3600 + 4 * athensFarmClaim);
+        console.assert(
+          Math.abs(athensForecast - expectedAthensForecast) <= 1
+            && resourceRows[0].querySelector('.egeltools-resource-checker__forecast')
+              .textContent.includes('Until the party ends:'),
+          `A running party should count its production and farm village claims, found ${athensForecast}`,
         );
         console.assert(
-          resourcePanel.querySelector('.egeltools-resource-checker__scope > span[title]')
-            ?.title.includes('the slowest shipment across all party towns arrives as early as possible'),
-          'The Party trades window should explain its arrival-time optimization',
+          athensDeficit('Wood') === 15000 - 10000 - 3500 - athensForecast
+            && athensDeficit('Stone') === 18000 - 12000 - athensInbound.stone - athensForecast
+            && athensDeficit('Iron') === 15000 - 9000 - athensInbound.iron - athensForecast,
+          'The ending party needs its cost minus its stock, the shipments on their way and the forecast',
         );
-        const spartaTradeTimeResources = window.__towns[103].resources();
-        const thebesTradeTimeResources = window.__towns[102].resources();
-        const originalSpartaTradeTimeResources = { ...spartaTradeTimeResources };
-        const originalThebesTradeTimeResources = { ...thebesTradeTimeResources };
-        // Above the 5,000 floor Sparta now spares 1,000 wood only, like Thèbes spares 1,000 iron.
-        Object.assign(spartaTradeTimeResources, { wood: 6000, stone: 5001, iron: 5001 });
-        Object.assign(thebesTradeTimeResources, { wood: 15001, stone: 18001, iron: 16000 });
-        window.__towns[103].setAvailableTradeCapacity(2500);
-        window.__towns[102].setAvailableTradeCapacity(2500);
-        window.Game.game_speed = 1;
-        resourcePanel.querySelector('#egeltools-resource-checker-refresh').click();
-        const tradeTimeDonors = [...resourcePanel.querySelectorAll(
-          '[data-resource-shortage-town="101"] .egeltools-resource-checker__donor',
-        )];
-        const donorTradeSeconds = tradeTimeDonors.map((row) => {
-          const [hours, minutes, seconds] = (row.querySelector('.egeltools-resource-checker__donor-distance')
-            .textContent.match(/^(\d{2}):(\d{2}):(\d{2}) · /) || []).slice(1).map(Number);
-          return hours * 3600 + minutes * 60 + seconds;
-        });
+        const partyScope = resourcePanel.querySelector('#egeltools-resource-checker-scope');
         console.assert(
-          tradeTimeDonors.length === 2
-            && tradeTimeDonors.some((row) => row.textContent.includes('Sparta') && row.textContent.includes('5.0 fields'))
-            && tradeTimeDonors.some((row) => row.textContent.includes('Thèbes'))
-            && donorTradeSeconds.every((seconds) => Number.isFinite(seconds))
-            && donorTradeSeconds[0] <= donorTradeSeconds[1],
-          'Both partial sources should be used and listed by trade time, shown once the world speed is known',
+          partyScope?.textContent === 'Speed 1 (assumed) · 24h 0m parties · planned 8h 0m before they end'
+            && partyScope.title.includes('Theaters are ignored'),
+          'The Party trades window should state the party length and planning horizon of the world',
         );
-        delete window.Game.game_speed;
-        Object.assign(spartaTradeTimeResources, originalSpartaTradeTimeResources);
-        Object.assign(thebesTradeTimeResources, originalThebesTradeTimeResources);
-        window.__towns[103].setAvailableTradeCapacity(20000);
-        // Thèbes has merchants to spare but only 500 stone above its reserve.
-        window.__towns[102].setAvailableTradeCapacity(2500);
-        thebesTradeTimeResources.stone = 18500;
-        resourcePanel.querySelector('#egeltools-resource-checker-refresh').click();
-        const athensPartyResources = window.__towns[101].resources();
-        const originalAthensWood = athensPartyResources.wood;
-        const displayedWoodDeficit = Number(
-          resourceRows[0].querySelector('.egeltools-resource-checker__deficits [title^="Wood:"]')
-            .title.split(':')[1].replaceAll(',', '').trim(),
-        );
-        athensPartyResources.wood += displayedWoodDeficit - 400;
-        resourcePanel.querySelector('#egeltools-resource-checker-refresh').click();
-        const smallWoodDeficit = Number(
-          resourcePanel.querySelector('.egeltools-resource-checker__deficits [title^="Wood:"]')
-            .title.split(':')[1].replaceAll(',', '').trim(),
+        let athensTradeButton = resourceRows[0].querySelector('[data-trade-donor-id="103"]');
+        let plannedAthensTrade = JSON.parse(athensTradeButton?.dataset.tradeAmounts || '{}');
+        console.assert(
+          resourceRows[0].querySelectorAll('.egeltools-resource-checker__donor').length === 1
+            && plannedAthensTrade.wood === athensDeficit('Wood')
+            && plannedAthensTrade.stone === athensDeficit('Stone')
+            && plannedAthensTrade.iron === athensDeficit('Iron'),
+          'Sparta, the nearest source, should cover the whole party in one trade',
         );
         console.assert(
-          smallWoodDeficit >= 395 && smallWoodDeficit <= 405
-            && resourcePanel.querySelector('.egeltools-resource-checker__donor-resources [title="Wood: 500"]'),
-          'A deficit below 500 should be completed with one 500-resource shipment',
-        );
-        athensPartyResources.wood = originalAthensWood;
-        resourcePanel.querySelector('#egeltools-resource-checker-refresh').click();
-        let activeResourceRow = resourcePanel.querySelector('[data-resource-shortage-town="101"]');
-        let donorRows = activeResourceRow.querySelectorAll('.egeltools-resource-checker__donor');
-        const deferredRemainder = Number(
-          activeResourceRow.querySelector(
-            '.egeltools-resource-checker__remaining-resources > .egeltools-resource-checker__resource',
-          ).title.split(':')[1].replaceAll(',', '').trim(),
-        );
-        console.assert(
-          donorRows.length === 1
-            && donorRows[0].textContent.includes('Sparta')
-            && !activeResourceRow.textContent.includes('Thèbes')
-            && deferredRemainder >= 900
-            && deferredRemainder <= 1000,
-          'A stock-limited trade should be deferred when it would leave a sub-500 remainder',
-        );
-        thebesTradeTimeResources.stone = originalThebesTradeTimeResources.stone;
-        window.__towns[102].setAvailableTradeCapacity(2000);
-        resourcePanel.querySelector('#egeltools-resource-checker-refresh').click();
-        console.assert(
-          !resourcePanel.querySelector('[data-resource-shortage-town="101"] [data-trade-donor-id="102"]')
-            && resourcePanel.querySelector('[data-resource-shortage-town="101"] [data-trade-donor-id="103"]'),
-          'A town with less than 2,500 free merchant capacity should not be offered as a source',
-        );
-        window.__towns[102].setAvailableTradeCapacity(2500);
-        resourcePanel.querySelector('#egeltools-resource-checker-refresh').click();
-        activeResourceRow = resourcePanel.querySelector('[data-resource-shortage-town="101"]');
-        donorRows = activeResourceRow.querySelectorAll('.egeltools-resource-checker__donor');
-        console.assert(donorRows.length === 2, `Expected a two-town donor plan, found ${donorRows.length}`);
-        console.assert(
-          [...donorRows].every((row) => (
+          [...resourceRows[0].querySelectorAll('.egeltools-resource-checker__donor')].every((row) => (
             row.scrollWidth <= row.clientWidth
               && row.querySelector('.egeltools-resource-checker__trade-button').getBoundingClientRect().right
                 <= row.getBoundingClientRect().right
           )),
-          'Donor cards should keep every resource and action inside the trade window',
+          'Trade rows should keep every resource and action inside the trade window',
         );
-        const spartaDonorButton = activeResourceRow.querySelector('[data-trade-donor-id="103"]');
-        const thebesDonorButton = activeResourceRow.querySelector('[data-trade-donor-id="102"]');
+        window.Game.game_speed = 1;
+        refreshPartyTrades();
         console.assert(
-          spartaDonorButton && thebesDonorButton
-            && Object.keys(JSON.parse(spartaDonorButton.dataset.tradeAmounts)).length === 3
-            && Object.keys(JSON.parse(thebesDonorButton.dataset.tradeAmounts)).join() === 'stone',
-          'Donor matching should prefer the town covering most deficits, then add a source that closes the remainder',
+          /^\d{2}:\d{2}:\d{2} · 5\.0 fields$/.test(resourcePanel.querySelector(
+            '[data-resource-shortage-town="101"] .egeltools-resource-checker__donor-distance',
+          )?.textContent || '')
+            && resourcePanel.querySelector('#egeltools-resource-checker-scope').textContent.startsWith('Speed 1 · '),
+          'Trade rows should show the trade time once the world speed is known',
         );
+        delete window.Game.game_speed;
+
+        const athensWoodBeforeTheater = athensDeficit('Wood');
+        window.__celebrations.athensTheater = {
+          attributes: { town_id: 101, celebration_type: 'theater', end_at: Math.floor(Date.now() / 1000) + 10 * 60 },
+        };
+        refreshPartyTrades();
         console.assert(
-          (() => {
-            const finalTradeTotal = Number(
-              thebesDonorButton
-                ?.title.match(/Send these ([\d,]+) resources/)?.[1].replaceAll(',', ''),
-            );
-            return finalTradeTotal >= 900 && finalTradeTotal <= 1000;
-          })()
-            &&
-          [...donorRows].every((row) => (
-            [...row.querySelectorAll(
-              '.egeltools-resource-checker__donor-resources > .egeltools-resource-checker__resource',
-            )]
-              .every((amount) => Number(amount.title.split(':')[1].replaceAll(',', '').trim()) >= 500)
-          ))
-            && thebesDonorButton,
-          'Every resource amount should be at least 500 and a capable donor should close the remainder cleanly',
+          resourcePanel.querySelectorAll('[data-resource-shortage-town]').length === 1
+            && resourcePanel.querySelector('[data-resource-shortage-town="101"] .egeltools-resource-checker__party-time')
+              .textContent.startsWith('Party ends in ')
+            && Math.abs(athensDeficit('Wood') - athensWoodBeforeTheater) <= 1,
+          'A running theater should not change the plan',
         );
+        delete window.__celebrations.athensTheater;
+
+        const thebesPartyStock = window.__towns[102].resources();
+        const originalThebesPartyStock = { ...thebesPartyStock };
+        thebesPartyStock.stone = 17000;
+        refreshPartyTrades();
+        const thebesPartyRow = resourcePanel.querySelector('[data-resource-shortage-town="102"]');
         console.assert(
-          !activeResourceRow.textContent.includes('Still missing:'),
-          'A clean donor plan should not leave a sub-500 follow-up fragment',
+          [...resourcePanel.querySelectorAll('[data-resource-shortage-town]')]
+            .map((row) => row.dataset.resourceShortageTown).join(',') === '102,101'
+            && thebesPartyRow.querySelector('.egeltools-resource-checker__party-time').textContent === 'No party running'
+            && thebesPartyRow.querySelector('.egeltools-resource-checker__deficits [title="Stone: 1,000"]')
+            && !thebesPartyRow.querySelector('.egeltools-resource-checker__forecast')
+            && JSON.parse(thebesPartyRow.querySelector('[data-trade-donor-id="103"]')?.dataset.tradeAmounts || '{}')
+              .stone === 1000
+            && resourcePanel.querySelector('[data-resource-shortage-town="101"] [data-trade-donor-id="103"]'),
+          'A town without a party should come first and need the full cost now, without counting its production',
         );
+
+        window.__celebrations.activeParty.attributes.end_at = Math.floor(Date.now() / 1000) + 8 * 3600 + 90;
+        window.__towns[103].setAvailableTradeCapacity(0);
+        refreshPartyTrades();
+        console.assert(
+          !resourcePanel.querySelector('[data-resource-shortage-town="101"]')
+            && resourcePanel.querySelector('.egeltools-resource-checker__waiting [data-party-waiting-town="101"]')
+              ?.textContent.includes('ends in 8h 1m')
+            && JSON.parse(resourcePanel.querySelector(
+              '[data-resource-shortage-town="102"] [data-trade-donor-id="101"]',
+            )?.dataset.tradeAmounts || '{}').stone === 1000,
+          'A party ending later than a third of the party length should wait, and its town should give from its full stock',
+        );
+        Object.assign(thebesPartyStock, originalThebesPartyStock);
+        refreshPartyTrades();
+        console.assert(
+          resourcePanel.querySelectorAll('[data-resource-shortage-town]').length === 0
+            && resourcePanel.textContent.includes('No trades needed')
+            && resourcePanel.querySelector('#egeltools-resource-checker-count').textContent === '0 trades',
+          'Without a short party town, Party trades should say no trades are needed',
+        );
+        window.__towns[103].setAvailableTradeCapacity(20000);
+        window.__celebrations.activeParty.attributes.end_at = Math.floor(Date.now() / 1000) + 3618;
+        refreshPartyTrades();
+
         const resourceBody = resourcePanel.querySelector('#egeltools-resource-checker-body');
-        resourceBody.style.maxHeight = '65px';
-        activeResourceRow.querySelector('[data-trade-donor-id="103"]').focus();
-        resourceBody.scrollTop = 35;
-        resourcePanel.querySelector('#egeltools-resource-checker-refresh').click();
+        resourceBody.style.maxHeight = '40px';
+        resourcePanel.querySelector('[data-trade-donor-id="103"]').focus();
+        resourceBody.scrollTop = 20;
+        refreshPartyTrades();
         console.assert(
-          resourceBody.scrollTop === 35
+          resourceBody.scrollTop === 20
             && document.activeElement?.dataset.tradeDonorId === '103',
           'Refreshing the trade window should preserve its scroll position and focused trade action',
         );
         resourceBody.style.maxHeight = '';
-        resourcePanel.querySelector('[data-trade-donor-id="103"]').click();
+        athensTradeButton = resourcePanel.querySelector('[data-resource-shortage-town="101"] [data-trade-donor-id="103"]');
+        plannedAthensTrade = JSON.parse(athensTradeButton.dataset.tradeAmounts);
+        athensTradeButton.click();
         await waitFor(() => window.__tradeRequests.length === 1);
+        const sentPartyTrade = window.__tradeRequests[0].data;
         document.body.dataset.resourceTradeRequest = JSON.stringify(window.__tradeRequests[0]);
         console.assert(
           window.__tradeRequests[0].controller === 'town_info'
             && window.__tradeRequests[0].action === 'trade'
-            && window.__tradeRequests[0].data.town_id === 103
-            && window.__tradeRequests[0].data.id === 101
-            && window.__tradeRequests[0].data.wood >= 2200
-            && window.__tradeRequests[0].data.wood <= 2300
-            && window.__tradeRequests[0].data.stone === 1000
-            && window.__tradeRequests[0].data.iron >= 1900
-            && window.__tradeRequests[0].data.iron <= 2000,
-          'The Trade button should send the freshly revalidated proposal after subtracting inbound shipments',
+            && sentPartyTrade.town_id === 103
+            && sentPartyTrade.id === 101
+            && sentPartyTrade.wood === plannedAthensTrade.wood
+            && sentPartyTrade.stone === plannedAthensTrade.stone
+            && sentPartyTrade.iron === plannedAthensTrade.iron,
+          'The Trade button should send exactly the displayed trade after checking it live',
         );
         console.assert(
           window.Game.townId === 101
@@ -1436,24 +1438,15 @@
           ))
             && resourcePanel.querySelectorAll(
               '[data-resource-shortage-town="101"] .egeltools-resource-checker__donor',
-            ).length === 2,
+            ).length === 1,
           'A sent trade should show Sent and keep the displayed snapshot until Refresh',
         );
-        resourcePanel.querySelector('#egeltools-resource-checker-refresh').click();
+        refreshPartyTrades();
         console.assert(
-          (() => {
-            const refreshedDonors = resourcePanel.querySelectorAll(
-              '[data-resource-shortage-town="101"] .egeltools-resource-checker__donor',
-            );
-            return refreshedDonors.length === 1
-              && refreshedDonors[0].textContent.includes('Thèbes')
-              && !resourcePanel.querySelector(
-                '[data-resource-shortage-town="101"] [data-trade-donor-id="103"]',
-              );
-          })(),
-          'A sent trade should be counted on Refresh so the same donor is replaced by the next adjusted recommendation',
+          !resourcePanel.querySelector('[data-resource-shortage-town="101"]')
+            && resourcePanel.textContent.includes('No trades needed'),
+          'On Refresh the sent trade should count as on its way, so Athens needs nothing more',
         );
-        const sentPartyTrade = window.__tradeRequests[0].data;
         window.__trades[550926] = {
           attributes: {
             id: 550926,
@@ -1465,78 +1458,28 @@
             arrival_at: Math.floor(Date.now() / 1000) + 10 * 60,
           },
         };
-        resourcePanel.querySelector('#egeltools-resource-checker-refresh').click();
-        const synchronizedIncoming = resourcePanel.querySelector(
-          '[data-resource-shortage-town="101"] .egeltools-resource-checker__incoming',
-        ).textContent;
+        athensPartyStock.wood -= 2000;
+        refreshPartyTrades();
+        const syncedTransit = resourcePanel.querySelector(
+          '[data-resource-shortage-town="101"] .egeltools-resource-checker__incoming--transit',
+        );
         console.assert(
-          synchronizedIncoming.includes((1500 + sentPartyTrade.wood).toLocaleString())
-            && synchronizedIncoming.includes((2800 + sentPartyTrade.stone).toLocaleString())
-            && synchronizedIncoming.includes((1800 + sentPartyTrade.iron).toLocaleString())
-            && !resourcePanel.querySelector(
-              '[data-resource-shortage-town="101"] [data-trade-donor-id="103"]',
-            ),
-          'The temporary shipment should reconcile with Grepolis’s trade model without double-counting or reoffering its donor',
+          syncedTransit?.querySelector(`[title="Wood: ${(athensInbound.wood + sentPartyTrade.wood).toLocaleString()}"]`)
+            && Math.abs(athensDeficit('Wood') - 2000) <= 1
+            && !resourcePanel.querySelector('[data-resource-shortage-town="101"] [data-trade-donor-id="103"]'),
+          'The sent trade should reconcile with Grepolis’s trade model without double-counting or reoffering its source',
         );
         resourcePanel.querySelector(
-          '.egeltools-resource-checker__donor [data-resource-town-id="102"]',
+          '[data-resource-shortage-town="101"] .egeltools-resource-checker__town-link[data-resource-town-id="101"]',
         ).click();
         console.assert(
-          window.__switchedTownIds.at(-1) === 102,
-          'Clicking a donor town should switch directly to that source town',
+          window.__switchedTownIds.at(-1) === 101,
+          'Clicking a town in Party trades should switch to it',
         );
-        const thebesResources = window.__towns[102].resources();
-        const originalThebesResources = { ...thebesResources };
-        Object.assign(thebesResources, { wood: 1000, stone: 1000, iron: 1000 });
-        window.__celebrations.lockedThebes = {
-          attributes: {
-            town_id: 102,
-            celebration_type: 'party',
-            end_at: Math.floor(Date.now() / 1000) + 30 * 60,
-          },
-        };
-        resourcePanel.querySelector('#egeltools-resource-checker-refresh').click();
-        const lockedAthensRow = resourcePanel.querySelector('[data-resource-shortage-town="101"]');
-        const lockedAthensDonors = lockedAthensRow.querySelector('[data-donors-for-town="101"]');
-        console.assert(
-          lockedAthensRow && resourcePanel.querySelector('[data-resource-shortage-town="102"]')
-            && !resourcePanel.querySelector('[data-resource-shortage-town="103"]'),
-          'Underfunded towns with active parties inside the 90-minute window should be visible',
-        );
-        console.assert(
-          [...resourcePanel.querySelectorAll('[data-resource-shortage-town]')]
-            .map((row) => row.dataset.resourceShortageTown).join(',') === '102,101',
-          'Urgent party towns should be ordered by their remaining time',
-        );
-        console.assert(
-          !lockedAthensDonors.textContent.includes('Thèbes'),
-          'A party-locked town should never be offered as a resource donor',
-        );
-        Object.assign(thebesResources, originalThebesResources);
-        delete window.__celebrations.lockedThebes;
-        window.__celebrations.activeParty.attributes.end_at = Math.floor(Date.now() / 1000) + 91 * 60;
-        resourcePanel.querySelector('#egeltools-resource-checker-refresh').click();
-        console.assert(
-          resourcePanel.querySelectorAll('[data-resource-shortage-town]').length === 0
-            && resourcePanel.textContent.includes('No trades are needed'),
-          'Parties more than 90 minutes away should be excluded from the trade queue',
-        );
-        thebesResources.stone = 17000;
-        resourcePanel.querySelector('#egeltools-resource-checker-refresh').click();
-        const idlePartyRow = resourcePanel.querySelector('[data-resource-shortage-town="102"]');
-        console.assert(
-          resourcePanel.querySelectorAll('[data-resource-shortage-town]').length === 1
-            && idlePartyRow
-            && idlePartyRow.querySelector('.egeltools-resource-checker__party-time')
-              .textContent === 'No party running'
-            && idlePartyRow.querySelector('.egeltools-resource-checker__deficits [title="Stone: 1,000"]'),
-          'An underfunded capable town with no active city party should receive an immediate trade plan',
-        );
-        thebesResources.stone = originalThebesResources.stone;
+        Object.assign(athensPartyStock, originalAthensPartyStock);
         window.__celebrations.activeParty.attributes.end_at = Math.floor(Date.now() / 1000) + 60 * 60;
         resourcePanel.querySelector('#egeltools-resource-checker-close').click();
         console.assert(resourcePanel.hidden, 'The resource-checker close button should hide the panel');
-        excludeTheatersSetting.click();
         window.__switchedTownIds = [];
 
         const settingsWindow = document.getElementById('egeltools-settings-window');

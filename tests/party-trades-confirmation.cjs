@@ -11,7 +11,6 @@ buttons[4].disabled = true;
 let pending = new Set();
 let models = [];
 const context = vm.createContext({
-  partyFarmTradesPending: new Set(),
   resourceTradeConfirmations: new Map(), resourceTradesInFlight: new Set(['1:2']),
   resourceCheckerOpen: true, isAdministratorActive: () => true,
   RESOURCE_CHECKER: { panelId: 'trades' },
