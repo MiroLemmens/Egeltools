@@ -1180,6 +1180,16 @@
         const originalAthensPartyStock = { ...athensPartyStock };
         Object.assign(athensPartyStock, { wood: 10000, stone: 12000, iron: 9000 });
         window.__celebrations.activeParty.attributes.end_at = Math.floor(Date.now() / 1000) + 3618;
+        // Athens also has a theater. Its play runs for three more days, far
+        // beyond the 40 hours a theater is planned ahead, so the party checks
+        // below see a party-only plan.
+        window.__celebrations.athensTheater = {
+          attributes: {
+            town_id: 101,
+            celebration_type: 'theater',
+            end_at: Math.floor(Date.now() / 1000) + 3 * 24 * 3600,
+          },
+        };
         // With Sparta's merchants busy, only the trade-locked Thèbes could still help.
         window.__towns[103].setAvailableTradeCapacity(0);
         window.__towns[102].setAvailableTradeCapacity(20000);
@@ -1313,8 +1323,8 @@
         );
         const partyScope = resourcePanel.querySelector('#egeltools-resource-checker-scope');
         console.assert(
-          partyScope?.textContent === 'Speed 1 (assumed) · 24h 0m parties · planned 8h 0m before they end'
-            && partyScope.title.includes('Theaters are ignored'),
+          partyScope?.textContent === 'Speed 1 (assumed) · parties planned 8h 0m and theaters 40h 0m before they end'
+            && partyScope.title.includes('the party on a tie'),
           'The Party trades window should state the party length and planning horizon of the world',
         );
         let athensTradeButton = resourceRows[0].querySelector('[data-trade-donor-id="103"]');
@@ -1345,19 +1355,55 @@
         );
         delete window.Game.game_speed;
 
+        // Theater plays: Athens's theater now ends in ten minutes, well within
+        // the 40 hours a theater is planned ahead, so it is funded before the
+        // party. Together they need more than Athens's 18,000 warehouse holds:
+        // the plan fills its free room and says the rest follows.
         const athensWoodBeforeTheater = athensDeficit('Wood');
-        window.__celebrations.athensTheater = {
-          attributes: { town_id: 101, celebration_type: 'theater', end_at: Math.floor(Date.now() / 1000) + 10 * 60 },
-        };
+        const athensLongTheaterEnd = window.__celebrations.athensTheater.attributes.end_at;
+        window.__celebrations.athensTheater.attributes.end_at = Math.floor(Date.now() / 1000) + 10 * 60;
         refreshPartyTrades();
+        const theaterRow = resourcePanel.querySelector('[data-resource-shortage-town="101"]');
+        const athensRoom = (resource) => 18000 - athensPartyStock[resource] - athensInbound[resource];
+        const theaterTrades = [...(theaterRow?.querySelectorAll('[data-trade-donor-id]') || [])]
+          .map((button) => JSON.parse(button.dataset.tradeAmounts));
         console.assert(
           resourcePanel.querySelectorAll('[data-resource-shortage-town]').length === 1
-            && resourcePanel.querySelector('[data-resource-shortage-town="101"] .egeltools-resource-checker__party-time')
-              .textContent.startsWith('Party ends in ')
-            && Math.abs(athensDeficit('Wood') - athensWoodBeforeTheater) <= 1,
-          'A running theater should not change the plan',
+            && theaterRow.dataset.partyCelebrations === 'theater party'
+            && /^Party ends in .+ · Theater ends in \d+m$/.test(
+              theaterRow.querySelector('.egeltools-resource-checker__party-time').textContent,
+            )
+            && ['wood', 'stone', 'iron'].every((resource) => (
+              athensDeficit(`${resource[0].toUpperCase()}${resource.slice(1)}`) === athensRoom(resource)
+                && theaterTrades.reduce((sum, trade) => sum + (trade[resource] || 0), 0) === athensRoom(resource)
+            ))
+            && theaterRow.querySelector('.egeltools-resource-checker__storage-note')
+            && theaterRow.querySelector('.egeltools-resource-checker__celebration-need[data-party-celebration="theater"]')
+            && theaterRow.querySelector('.egeltools-resource-checker__celebration-need[data-party-celebration="party"]')
+            && theaterRow.querySelector('.egeltools-resource-checker__forecast[data-party-celebration="theater"]')
+              ?.textContent.includes('Until the theater ends:'),
+          'A theater ending soon should be planned with the party, filling the free warehouse room',
         );
+        const athensTheater = window.__celebrations.athensTheater;
         delete window.__celebrations.athensTheater;
+        refreshPartyTrades();
+        console.assert(
+          resourcePanel.querySelector('[data-resource-shortage-town="101"]')?.dataset.partyCelebrations === 'theater party'
+            && resourcePanel.querySelector('[data-resource-shortage-town="101"] .egeltools-resource-checker__party-time')
+              .textContent.endsWith(' · No theater running'),
+          'A theater town with no play running should need the play now, before its ending party',
+        );
+        window.__celebrations.athensTheater = athensTheater;
+        athensTheater.attributes.end_at = athensLongTheaterEnd;
+        refreshPartyTrades();
+        console.assert(
+          resourcePanel.querySelector('[data-resource-shortage-town="101"]')?.dataset.partyCelebrations === 'party'
+            && Math.abs(athensDeficit('Wood') - athensWoodBeforeTheater) <= 1
+            && resourcePanel.querySelector(
+              '.egeltools-resource-checker__waiting [data-party-waiting-town="101"][data-party-waiting-type="theater"]',
+            )?.textContent.includes('theater ends in '),
+          'A theater ending after its 40 hours should wait and leave the party plan unchanged',
+        );
 
         const thebesPartyStock = window.__towns[102].resources();
         const originalThebesPartyStock = { ...thebesPartyStock };
@@ -1393,8 +1439,9 @@
         refreshPartyTrades();
         console.assert(
           !resourcePanel.querySelector('[data-resource-shortage-town="101"]')
-            && resourcePanel.querySelector('.egeltools-resource-checker__waiting [data-party-waiting-town="101"]')
-              ?.textContent.includes('ends in 8h 1m')
+            && resourcePanel.querySelector(
+              '.egeltools-resource-checker__waiting [data-party-waiting-town="101"][data-party-waiting-type="party"]',
+            )?.textContent.includes('party ends in 8h 1m')
             && JSON.parse(resourcePanel.querySelector(
               '[data-resource-shortage-town="102"] [data-trade-donor-id="101"]',
             )?.dataset.tradeAmounts || '{}').stone === 1000,
@@ -1490,6 +1537,7 @@
         );
         Object.assign(athensPartyStock, originalAthensPartyStock);
         window.__celebrations.activeParty.attributes.end_at = Math.floor(Date.now() / 1000) + 60 * 60;
+        delete window.__celebrations.athensTheater;
         resourcePanel.querySelector('#egeltools-resource-checker-close').click();
         console.assert(resourcePanel.hidden, 'The resource-checker close button should hide the panel');
         window.__switchedTownIds = [];

@@ -2,6 +2,13 @@
 
 All published EgelTools releases are preserved at <https://files.miro23.uk/egeltools/releases/>.
 
+## 1.2.130 — 2026-11-28
+
+- **Party trades** now also plan **theater plays**. A town with a theater and no play running needs the play's cost (10,000 wood, 12,000 stone, 10,000 iron) now. A running play is planned once it ends within a third of its length (40 hours on speed 1, 20 hours on speed 2), counting the town's production and farm village claims until it ends, the same way as running parties.
+- A town with both a party and a theater due funds the one that starts first, the party on a tie. Each town's header shows both, with a line for what each needs, and a town that helps with both sends them in one trade.
+- Every town's next celebration is planned before any town's second one. A town never gets more than fits in its warehouse right now; when that holds trades back, the town says the rest follows once a celebration starts.
+- Running theaters that end later are listed at the bottom with the parties that are not planned yet, and keep nothing back until then.
+
 ## 1.2.129 — 2026-11-28
 
 - Rebuild **Party trades** from scratch around city parties. A town with no party running needs the full party cost now; its own production is not counted. A running party is planned once it ends within a third of a party's length on your world (8 hours on speed 1, 4 hours on speed 2), counting its production and a farm village claim every 13 minutes until it ends.
