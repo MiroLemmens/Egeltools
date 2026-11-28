@@ -305,6 +305,17 @@ async function runPage(devtools, baseUrl, page, timeoutMs) {
   return { page, completeKey, completed, failures, notes, seconds: ((Date.now() - startedAt) / 1000).toFixed(1) };
 }
 
+// Chrome's helper processes can keep writing into the profile for a moment after the browser exits,
+// so a recursive delete may fail with ENOTEMPTY (seen on the GitHub runner after both pages passed).
+// Retry with backoff, and never fail the run over a leftover temporary folder: only the pages decide.
+function removeUserDataDir(dir) {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch (error) {
+    console.warn(`run-smoke-tests: could not remove ${dir} (${error.code || error.message}); leaving it behind`);
+  }
+}
+
 const annotation = (text) => text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
 
 function report(result, timeoutSeconds) {
@@ -338,7 +349,7 @@ async function main() {
     if (devtools) devtools.close();
     for (const managed of processes.reverse()) await managed.stop();
     processes.length = 0;
-    fs.rmSync(userDataDir, { recursive: true, force: true });
+    removeUserDataDir(userDataDir);
   };
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.once(signal, () => { cleanup().finally(() => process.exit(signal === 'SIGINT' ? 130 : 143)); });
