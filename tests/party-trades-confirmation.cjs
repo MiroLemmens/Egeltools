@@ -12,6 +12,7 @@ let pending = new Set();
 let models = [];
 const context = vm.createContext({
   partyFarmTradesPending: new Set(),
+  partyFarmTradesSentTownIds: new Set(),
   resourceTradeConfirmations: new Map(), resourceTradesInFlight: new Set(['1:2']),
   resourceCheckerOpen: true, isAdministratorActive: () => true,
   RESOURCE_CHECKER: { panelId: 'trades' },
@@ -34,6 +35,17 @@ pending.clear();
 context.updateResourceTradeButtons();
 assert.deepEqual(buttons.map(b => b.disabled), [false, false, false, false, true]);
 assert.equal(buttons[0].textContent, 'Trade', 'Ready buttons unlock without rebuilding the snapshot');
+// A sent farm village trade blocks its town until the game reloads, and the
+// town's shipments say so instead of promising to unlock.
+context.partyFarmTradesPending.add('1');
+context.partyFarmTradesSentTownIds.add('1');
+context.updateResourceTradeButtons();
+assert.deepEqual(buttons.map(b => b.textContent), ['Reload first', 'Trade', 'Reload first', 'Trade', 'Trade']);
+assert.match(buttons[0].title, /unlock once the game reloads/);
+context.partyFarmTradesPending.clear();
+context.partyFarmTradesSentTownIds.clear();
+context.updateResourceTradeButtons();
+assert.deepEqual(buttons.map(b => b.disabled), [false, false, false, false, true]);
 let confirmed = 0;
 context.resourceTradeConfirmations.set('1:2', {
   donor: { id: 2, contributions: { wood: 500 } }, targetTown: { id: 1 }, knownTradeIds: new Set(['old']),

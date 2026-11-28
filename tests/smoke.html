@@ -2170,6 +2170,92 @@
             && await waitFor(() => islandOverview.querySelector('[data-egeltools-island-utility]')),
           'An active Captain premium entry should restore the FV overview and quick actions',
         );
+
+        // Party trades: farm village exchanges open the party town's trade
+        // plan as named rows, before the town shipments.
+        const farmTradeOffers = { 301: ['wood', 'stone', 1.25, 'Kaphos'], 304: ['wood', 'iron', 1.1, 'Lyrnessos'] };
+        const savedFarmTradeState = Object.fromEntries(Object.keys(farmTradeOffers).map((id) => [id, {
+          farm: { ...window.__farmTowns[id].attributes },
+          relation: { ...window.__farmTownRelations[id].attributes },
+        }]));
+        for (const [id, [give, receive, ratio, name]] of Object.entries(farmTradeOffers)) {
+          Object.assign(window.__farmTowns[id].attributes, { resource_demand: give, resource_offer: receive, name });
+          Object.assign(window.__farmTownRelations[id].attributes, { relation_status: 1, trade_ratio: ratio });
+        }
+        const savedFarmTradeCelebrations = { ...window.__celebrations };
+        for (const key of Object.keys(window.__celebrations)) delete window.__celebrations[key];
+        window.__celebrations.activeParty = {
+          attributes: { town_id: 101, celebration_type: 'party', end_at: Math.floor(Date.now() / 1000) + 42 * 60 },
+        };
+        const athensFarmTradeTown = window.__towns[101];
+        const savedAthensFarmTradeStorage = athensFarmTradeTown.getStorage;
+        const savedAthensFarmTradeResources = { ...athensFarmTradeTown.resources() };
+        athensFarmTradeTown.getStorage = () => 40000;
+        Object.assign(athensFarmTradeTown.resources(), { wood: 36000, stone: 18000, iron: 9000 });
+        const farmTradePanel = document.getElementById('egeltools-resource-checker');
+        if (farmTradePanel.hidden) document.getElementById('egeltools-resource-checker-button').click();
+        farmTradePanel.querySelector('#egeltools-resource-checker-refresh').click();
+        const farmTradePlan = farmTradePanel.querySelector('[data-donors-for-town="101"]');
+        const farmTradeRows = [...(farmTradePlan?.querySelectorAll('.egeltools-resource-checker__farm-trade') || [])];
+        console.assert(
+          farmTradeRows.length === 2
+            && farmTradeRows[0].querySelector('.egeltools-resource-checker__farm-name').textContent === 'Kaphos'
+            && farmTradeRows[0].querySelector('.egeltools-resource-checker__farm-exchange [title="Wood: 3,000"]')
+            && farmTradeRows[0].querySelector('.egeltools-resource-checker__farm-exchange [title="Stone: 3,750"]')
+            && farmTradeRows[0].querySelector('.egeltools-resource-checker__farm-ratio').textContent === '×1.25'
+            && farmTradeRows[1].querySelector('.egeltools-resource-checker__farm-name').textContent === 'Lyrnessos',
+          'Farm village trades should show the village name, both resources with amounts, and the ratio',
+        );
+        const farmTradePlanChildren = [...(farmTradePlan?.children || [])];
+        const firstTownRowIndex = farmTradePlanChildren.findIndex((child) => (
+          child.classList.contains('egeltools-resource-checker__donor')
+        ));
+        console.assert(
+          farmTradePlanChildren[0]?.textContent.startsWith('Farm villages')
+            && firstTownRowIndex > farmTradePlanChildren.indexOf(farmTradeRows[1])
+            && farmTradePlanChildren[firstTownRowIndex - 1]?.textContent.startsWith('Towns'),
+          'Farm village rows should open the town plan, followed by the town shipments under their own caption',
+        );
+        console.assert(
+          farmTradeRows.every((row) => (
+            row.scrollWidth <= row.clientWidth
+              && row.querySelector('.egeltools-resource-checker__trade-button').getBoundingClientRect().right
+                <= row.getBoundingClientRect().right
+          )),
+          'Farm village rows should keep the exchange and its button inside the trade window',
+        );
+        const farmTradeRequestCount = window.__islandUtilityRequests.length;
+        const [firstFarmTradeButton, secondFarmTradeButton] = farmTradeRows
+          .map((row) => row.querySelector('.egeltools-resource-checker__trade-button'));
+        firstFarmTradeButton.click();
+        const sentFarmTrade = window.__islandUtilityRequests[farmTradeRequestCount]?.data;
+        console.assert(
+          firstFarmTradeButton.textContent === 'Sent' && firstFarmTradeButton.disabled
+            && sentFarmTrade?.model_url === 'FarmTownPlayerRelation/701'
+            && sentFarmTrade.arguments.farm_town_id === 301 && sentFarmTrade.arguments.amount === 3000
+            && sentFarmTrade.town_id === 101,
+          'A farm village row should send its exchange and then read Sent',
+        );
+        secondFarmTradeButton.click();
+        console.assert(
+          secondFarmTradeButton.textContent === 'Reload first'
+            && window.__islandUtilityRequests.length === farmTradeRequestCount + 1,
+          'After a farm village trade, the town\'s next one should ask for a reload instead of claiming the offer changed',
+        );
+        console.assert(
+          await waitFor(() => [...farmTradePlan.querySelectorAll('.egeltools-resource-checker__donor .egeltools-resource-checker__trade-button')]
+            .every((button) => button.textContent === 'Reload first'), 3000),
+          'Town shipments for a town with a sent farm village trade should say they unlock after a reload',
+        );
+        for (const [id, saved] of Object.entries(savedFarmTradeState)) {
+          window.__farmTowns[id].attributes = saved.farm;
+          window.__farmTownRelations[id].attributes = saved.relation;
+        }
+        for (const key of Object.keys(window.__celebrations)) delete window.__celebrations[key];
+        Object.assign(window.__celebrations, savedFarmTradeCelebrations);
+        athensFarmTradeTown.getStorage = savedAthensFarmTradeStorage;
+        Object.assign(athensFarmTradeTown.resources(), savedAthensFarmTradeResources);
+        farmTradePanel.querySelector('#egeltools-resource-checker-close').click();
         document.body.dataset.smokeFailed = window.__assertFailures.join('\n');
         document.body.dataset.smokeComplete = 'true';
       });
