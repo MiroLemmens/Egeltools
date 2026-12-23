@@ -90,7 +90,8 @@ Checks: `node tests/<name>.cjs` runs one userscript unit test (plain Node, no de
 - Baselines attacks already present while the page opens, so loading or reloading Grepolis does not sound the incoming-attack alarm.
 - Can apply a 20-second grace period only during a configured daily time window, including overnight windows. An attack cancelled during that grace period does not sound the alarm.
 - Cancels the timer and stops audio when the captain becomes inactive.
-- Keeps the ON/OFF repeat button beneath the strategic-map button.
+- Loops the incoming-attack sound, default or custom, until the alarm is dismissed or the attack is gone.
+- Keeps the ON/OFF repeat button beneath the strategic-map button; it only controls whether the FV claim sound repeats.
 - Uses the existing farming-village alarm control (`.boerendorpKnop`) as the dismiss button, or adds a native-toolbar fallback with the same `bdfarmed.png` image when that button is absent.
 
 ## Privacy

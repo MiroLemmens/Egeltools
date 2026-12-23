@@ -2,6 +2,11 @@
 
 All published EgelTools releases are preserved at <https://files.miro23.uk/egeltools/releases/>.
 
+## 1.2.131 — 2026-12-23
+
+- The incoming-attack alarm now always keeps playing until you dismiss it, whether it uses the default sound or your own YouTube link. It no longer follows the **ON/OFF** repeat button under the strategic-map button.
+- That **ON/OFF** repeat button now only controls the farm village collection sound.
+
 ## 1.2.130 — 2026-11-28
 
 - **Party trades** now also plan **theater plays**. A town with a theater and no play running needs the play's cost (10,000 wood, 12,000 stone, 10,000 iron) now. A running play is planned once it ends within a third of its length (40 hours on speed 1, 20 hours on speed 2), counting the town's production and farm village claims until it ends, the same way as running parties.
