@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         EgelTools
-// @version      1.2.130
+// @version      1.2.131
 // @updateURL    https://files.miro23.uk/egeltools/EgelTools.user.js?channel=stable
 // @downloadURL  https://files.miro23.uk/egeltools/EgelTools.user.js?channel=stable
 // @description  A Grepolis toolkit. Privacy: optional external audio, images, YouTube embeds, and the optional Google Drive sync contact their providers and disclose your IP address and standard request headers.
@@ -19,7 +19,7 @@
 
   const APP = Object.freeze({
     name: 'EgelTools',
-    version: '1.2.130',
+    version: '1.2.131',
     launcherId: 'egeltools-launcher',
     toolDockId: 'egeltools-tool-dock',
     toolDockActionsId: 'egeltools-tool-dock-actions',
@@ -9123,7 +9123,7 @@
         attackAudio?.pause();
         attackAudio = new Audio(source.url);
         attackAudioUrl = source.url;
-        attackAudio.loop = getRepeat();
+        attackAudio.loop = true;
         attackAudio.preload = 'auto';
         attackAudio.addEventListener('error', () => {
           console.warn(`[${APP.name}] incoming-attack alarm sound could not be loaded`);
@@ -9134,15 +9134,6 @@
 
     const applyRepeat = () => {
       if (collectionAudio) collectionAudio.loop = getRepeat();
-      if (attackAudio) attackAudio.loop = getRepeat();
-      if (attackYoutubePlayer?.isConnected && attackRinging) {
-        attackYoutubePlayer.remove();
-        attackYoutubePlayer = createYouTubePlayer(
-          ATTACK_ALARM.youtubePlayerId,
-          getAttackAlarmSoundSource(),
-          getRepeat(),
-        );
-      }
     };
 
     const rewindAudio = (audioElement, label) => {
@@ -9202,14 +9193,14 @@
           attackYoutubePlayer = createYouTubePlayer(
             ATTACK_ALARM.youtubePlayerId,
             source,
-            getRepeat(),
+            true,
           );
         }
         return;
       }
 
       const alarmAudio = getAttackAudio(source);
-      alarmAudio.loop = getRepeat();
+      alarmAudio.loop = true;
       const playRequest = alarmAudio.play();
       if (!playRequest || typeof playRequest.catch !== 'function') return;
       playRequest.catch(() => {
@@ -9338,7 +9329,7 @@
       const enabled = getRepeat();
       button.style.setProperty('background', enabled ? '#3fa34d' : '#c0392b', 'important');
       button.setAttribute('aria-pressed', String(enabled));
-      button.title = `Repeat alarm sound: ${enabled ? 'ON' : 'OFF'}`;
+      button.title = `Repeat collection alarm: ${enabled ? 'ON' : 'OFF'}`;
       const label = button.querySelector('.m23-repeat-label');
       if (label) label.textContent = enabled ? 'ON' : 'OFF';
     };
@@ -9567,7 +9558,6 @@
 
       if (
         attackRinging
-        && getRepeat()
         && !attackWaitingForGesture
         && !attackYoutubePlayer?.isConnected
         && (!attackAudio || attackAudio.paused)

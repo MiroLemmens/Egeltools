@@ -1729,6 +1729,7 @@
         );
         document.getElementById('egeltools-attack-alarm-stop').click();
         window.__attackModels = undefined;
+        localStorage.setItem('m23_alarm_repeat', 'off');
         window.__attacks.customSound = makeAttack('customSound', 207, 'YouTubeGuy', 50000);
         console.assert(
           await waitFor(() => document.getElementById('egeltools-attack-alarm-stop')),
@@ -1739,8 +1740,9 @@
           youtubeAttackPlayer
             && youtubeAttackPlayer.src.includes('loop=1')
             && youtubeAttackPlayer.src.includes('playlist=dQw4w9WgXcQ'),
-          'A repeating custom attack alarm should loop the selected YouTube video',
+          'A custom attack alarm should loop the selected YouTube video even with collection repeat off',
         );
+        localStorage.removeItem('m23_alarm_repeat');
         document.getElementById('egeltools-attack-alarm-stop').click();
         window.__attacks = {};
         await new Promise((resolve) => setTimeout(resolve, 1100));
